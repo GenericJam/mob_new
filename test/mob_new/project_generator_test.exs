@@ -2172,6 +2172,40 @@ defmodule MobNew.ProjectGeneratorTest do
       refute :mob_mishka in Config.Reader.read!(Path.join(blank, "mob.exs"))[:mob][:plugins]
     end
 
+    # Every signed first-party plugin on Hex, keyed to the fingerprint of the
+    # priv/mob_plugin.pub it publishes (MOB-594). A plugin missing here stops
+    # the user's build at the trust gate the moment they add it; a wrong
+    # fingerprint stops it with a key-rotation refusal.
+    @first_party_key "ed25519:nc56w+1Kx0gIt/4EkHxnMZCKHMzp4+S5kS/HoSzEZkg="
+    @first_party_trust ~w(mob_ash mob_audio_capture mob_audio_io mob_background
+                          mob_biometric mob_bluetooth mob_camera mob_location
+                          mob_media mob_midi mob_mishka mob_nfc mob_notify
+                          mob_nx_eigen mob_photos mob_print mob_scanner
+                          mob_scene3d mob_screencast mob_secure_store
+                          mob_sensors mob_sms mob_speech mob_touch mob_video
+                          mob_vision mob_wake mob_whisper)a
+                       |> Map.new(&{&1, @first_party_key})
+                       |> Map.put(
+                         :mob_webrtc,
+                         "ed25519:QKaLz2agTsQOrqA8wYRjH5eYXIoPndjTahkDXalZB0Y="
+                       )
+
+    test "mob.exs pre-trusts every signed first-party plugin", %{tmp: tmp} do
+      for {name, opts, expected} <- [
+            {"trust_full", [], @first_party_trust},
+            {"trust_blank", [blank: true], @first_party_trust},
+            {"trust_deliver", [deliver: true],
+             Map.put(@first_party_trust, :mob_deliver, @first_party_key)}
+          ] do
+        {:ok, dir} = ProjectGenerator.generate(name, tmp, opts)
+        mob = Config.Reader.read!(Path.join(dir, "mob.exs"))[:mob]
+
+        assert mob[:trusted_plugins] == expected
+        # The trust gate refuses an activated plugin with no trusted key.
+        assert mob[:plugins] -- Map.keys(expected) == []
+      end
+    end
+
     test "--local acknowledges an unsigned mob_mishka checkout", %{tmp: tmp} do
       mishka_dir = Path.join(tmp, "checkouts/mob_mishka")
 

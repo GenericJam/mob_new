@@ -46,6 +46,17 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   area's 120-tall box).
   The padding moved to a child, or the avatar centres with `align`; a
   template test sweeps every page.
+- **Generated apps pre-trust every signed first-party plugin** (MOB-594).
+  `mob.exs` said every official plugin was pre-trusted but listed 11, so
+  adding e.g. `mob_wake`, `mob_nfc`, `mob_secure_store`, `mob_speech` or
+  `mob_webrtc` stopped the build at the trust gate until
+  `mix mob.plugin.trust <name>`. `:trusted_plugins` now covers all 30
+  first-party plugins that ship a signed manifest on Hex (`mob_deliver`, the
+  30th, still only with `--deliver`), each with the fingerprint of its own
+  published `priv/mob_plugin.pub`: the shared mob release key, and
+  `mob_webrtc`'s own key. Existing apps: run `mix mob.plugin.trust <name>`
+  for a plugin you add, or copy the `:trusted_plugins` block from a freshly
+  generated `mob.exs`.
 
 ## [0.6.23] - 2026-11-27
 

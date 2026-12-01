@@ -10,6 +10,8 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+## [0.6.24] - 2026-12-01
+
 ### Added
 - **Gallery pages for the seven mob_mishka composites the default app
   lacked (MOB-561):** Rating, Text input, Card, List item, Dock (with

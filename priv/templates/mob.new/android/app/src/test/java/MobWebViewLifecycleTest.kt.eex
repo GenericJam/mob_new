@@ -1,0 +1,102 @@
+package <%= java_package %>
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MobWebViewLifecycleTest {
+
+    private val url = "https://allowed.example/start"
+
+    @Test
+    fun unrestrictedDefaultsLoadAndShareIdentity() {
+        val absent = MobWebViewRequest.from(url, null)
+        val empty = MobWebViewRequest.from(url, "")
+
+        assertEquals(absent, empty)
+        assertEquals(MobWebViewAction.LOAD, absent.initialAction())
+    }
+
+    @Test
+    fun emptyUrlStaysIdle() {
+        val request = MobWebViewRequest.from("", "\u0000")
+
+        assertTrue(request.isIdle)
+        assertEquals(MobWebViewAction.IDLE, request.initialAction())
+    }
+
+    @Test
+    fun escapedNulBlocksEveryInitialUrl() {
+        val request = MobWebViewRequest.from(url, "\u0000")
+
+        assertEquals(MobWebViewAction.BLOCK, request.initialAction())
+        assertFalse(request.allows(url))
+    }
+
+    @Test
+    fun sameUrlWithNarrowedPolicyGetsNewBlockedIdentity() {
+        val allowed = MobWebViewRequest.from(url, "https://allowed.example")
+        val narrowed = MobWebViewRequest.from(url, "https://other.example")
+
+        assertNotEquals(allowed, narrowed)
+        assertEquals(MobWebViewAction.BLOCK, narrowed.initialAction())
+    }
+
+    @Test
+    fun changedDisallowedUrlGetsNewBlockedIdentity() {
+        val allowed = MobWebViewRequest.from(url, "https://allowed.example")
+        val changed = MobWebViewRequest.from(
+            "https://blocked.example/next",
+            "https://allowed.example",
+        )
+
+        assertNotEquals(allowed, changed)
+        assertEquals(MobWebViewAction.BLOCK, changed.initialAction())
+    }
+
+    @Test
+    fun tighteningRejectsAnActiveRedirectAndLooseningLoadsFresh() {
+        val broad = MobWebViewRequest.from(url, "https://allowed.example")
+        val narrow = MobWebViewRequest.from(url, "https://allowed.example/start")
+        val redirected = "https://allowed.example/redirected"
+        val loosened = MobWebViewRequest.from(url, null)
+
+        assertTrue(broad.allows(redirected))
+        assertFalse(narrow.allows(redirected))
+        assertNotEquals(broad, narrow)
+        assertEquals(MobWebViewAction.LOAD, narrow.initialAction())
+        assertNotEquals(narrow, loosened)
+        assertEquals(MobWebViewAction.LOAD, loosened.initialAction())
+    }
+
+    @Test
+    fun ordinaryRerenderRetainsIdentityAndAppliesOnlyOnce() {
+        val first = MobWebViewRequest.from(url, "https://allowed.example")
+        val rerender = MobWebViewRequest.from(url, "https://allowed.example")
+        val lifecycle = MobWebViewLifecycle(first)
+        val effects = mutableListOf<MobWebViewAction>()
+
+        assertEquals(first, rerender)
+        lifecycle.apply(effects::add)
+        lifecycle.apply(effects::add)
+        assertEquals(listOf(MobWebViewAction.LOAD), effects)
+    }
+
+    @Test
+    fun repeatedBlockedRendersNotifyOnceAndReleaseRunsOnce() {
+        val lifecycle = MobWebViewLifecycle(MobWebViewRequest.from(url, "\u0000"))
+        val effects = mutableListOf<MobWebViewAction>()
+        var releases = 0
+
+        lifecycle.apply(effects::add)
+        lifecycle.apply(effects::add)
+        lifecycle.release { releases += 1 }
+        lifecycle.release { releases += 1 }
+        lifecycle.apply(effects::add)
+
+        assertEquals(listOf(MobWebViewAction.BLOCK), effects)
+        assertEquals(1, releases)
+    }
+}

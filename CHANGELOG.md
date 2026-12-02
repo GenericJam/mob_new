@@ -10,6 +10,8 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+## [0.6.25] - 2026-12-02
+
 ### Fixed
 - **Android WebViews apply `allow` to the initial URL and to later updates
   (MOB-587).** The WebView client now reads the current allow-list prefixes on

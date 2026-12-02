@@ -13,20 +13,23 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 ### Fixed
 - **Android WebViews apply `allow` to the initial URL and to later updates
   (MOB-587).** The WebView client now reads the current allow-list prefixes on
-  every navigation instead of retaining the value from mount, and the initial
+  each navigation callback instead of retaining the value from mount, and the initial
   URL and later `url` prop changes use the same check. Blocked URLs are not
   loaded and report `{:webview, :blocked, url}`, matching iOS. An absent or
   empty `allow` still allows every URL; an explicit empty list from current mob
-  blocks every URL. WebViews are replaced between navigation slots so a new
-  screen cannot inherit a loaded page or URL check from the old screen; empty
-  URLs remain idle. Upgrading existing apps: copy the updated `MobWebView`,
-  `MobWebViewSlot`, `MobWebViewRequestState` and `webViewAllowsUrl` from
-  `MobBridge.kt` in a freshly generated app, including the
-  `androidx.compose.runtime.getValue`, `androidx.compose.runtime.key` and
-  `androidx.compose.runtime.rememberUpdatedState` imports if they are not
-  already present. The slot key uses `MobBridge.LocalSlotEpoch`, which apps
-  generated before mob_new 0.4.32 don't have; for those, replace the whole
-  `MobBridge.kt` with a freshly generated one.
+  blocks every URL. The native view is keyed by requested URL and effective
+  policy, independently of navigation animation: changing either releases the
+  old page (including a redirected page) before a replacement can load, while
+  an identical permitted re-render retains it. Empty URLs remain idle and
+  repeated blocked renders report once. Release cancels any file chooser and
+  in-flight load, removes the native JavaScript interface, clears its clients,
+  and destroys the WebView.
+  The list filters navigation, not subresources, and Android WebView does not
+  consult it for POST form submissions or HTTP(S) iframe navigations. Upgrading an
+  existing generated app: add the new `MobWebViewLifecycle.kt`, then copy the
+  updated `MobWebView` and `MobWebViewSlot` sections from the generated
+  `MobBridge.kt`; no navigation-host changes are required. Replacing the entire
+  generated bridge is the safest option when it has no app-local edits.
 
 ## [0.6.24] - 2026-12-01
 

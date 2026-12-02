@@ -579,6 +579,16 @@ git config core.hooksPath .githooks
   pushed value only through `MobTextSync`, which ignores echoes of what the
   field itself sent (MOB-309); one with no `value` prop ignores renders.
 
+- **Android WebView lifecycle keys on URL and allow policy, not
+  `LocalSlotEpoch`.** The public tab switch defaults to `transition: :none`, so
+  `navKey` does not move and cannot prevent a new screen from inheriting a live
+  page in the same structural slot. `MobWebViewRequest` is the Compose key: a
+  URL or policy change releases and destroys the old view, while an identical
+  request keeps page state. The pure request/lifecycle code lives in
+  `MobWebViewLifecycle.kt.eex` so its JVM test compiles the shipped helper
+  without the Android UI. Keep initial loads and `WebViewClient` navigation on
+  that same request policy, and keep cleanup in `onRelease` (MOB-587).
+
 - **Every resource the manifest / Info.plist names must ship in
   `priv/static/`.** `android:icon="@mipmap/ic_launcher"` with no
   `res/mipmap-*/ic_launcher.png` fails AAPT on the first native build

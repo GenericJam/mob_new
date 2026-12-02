@@ -17,10 +17,18 @@ defmodule MobNew.Templates.AndroidWebViewAllowTest do
         )
       )
 
+    lifecycle =
+      File.read!(
+        Path.join(
+          dir,
+          "android/app/src/main/java/com/example/webview_allow_app/MobWebViewLifecycle.kt"
+        )
+      )
+
     [_, webview_and_rest] = String.split(bridge, "private fun MobWebView", parts: 2)
     [webview | _] = String.split(webview_and_rest, "// ── Canvas", parts: 2)
 
-    {:ok, bridge: bridge, webview: webview}
+    {:ok, bridge: bridge, lifecycle: lifecycle, webview: webview}
   end
 
   defp squish(source), do: source |> String.replace(~r/\s+/, " ") |> String.trim()
@@ -33,25 +41,20 @@ defmodule MobNew.Templates.AndroidWebViewAllowTest do
     |> Enum.map_join("\n", &Regex.replace(~r|^\s*//.*$|, &1, ""))
   end
 
-  test "uses the current allow list for every WebViewClient navigation", %{
+  test "uses the request policy for every WebViewClient navigation", %{
     webview: webview
   } do
-    assert has?(webview, "val liveAllowList by rememberUpdatedState(allowList)")
-
     [_, client_and_rest] = String.split(webview, "webViewClient =", parts: 2)
     [client | _] = String.split(client_and_rest, "webChromeClient =", parts: 2)
 
     assert has?(client, """
-           if (webViewAllowsUrl(reqUrl, liveAllowList)) return false
+           if (lifecycle.request.allows(reqUrl)) return false
            MobBridge.nativeDeliverWebViewBlocked(0L, reqUrl)
            return true
            """)
-
-    refute has?(client, "webViewAllowsUrl(reqUrl, allowList)")
   end
 
   test "gates the initial URL and later URL prop changes in the update path", %{
-    bridge: bridge,
     webview: webview
   } do
     [_, factory_and_rest] = String.split(webview, ~r/\bfactory\s*=/, parts: 2)
@@ -60,62 +63,82 @@ defmodule MobNew.Templates.AndroidWebViewAllowTest do
     refute Regex.match?(~r/\bloadUrl\s*\(/, code_only(factory)),
            "factory loads the initial URL before the allow policy can check it"
 
-    assert has?(bridge, """
-           private class MobWebViewRequestState {
-               var requestedUrl: String? = null
-           }
-           """)
+    assert has?(webview, "val lifecycle = remember { MobWebViewLifecycle(request) }")
+    assert has?(update, "lifecycle.apply { action ->")
 
-    assert has?(webview, "val requestState = remember { MobWebViewRequestState() }")
-    assert has?(update, "if (requestState.requestedUrl != url)")
-
-    assert has?(update, """
-           requestState.requestedUrl = url
-           if (webViewAllowsUrl(url, liveAllowList)) {
-               wv.loadUrl(url)
-           } else {
-               MobBridge.nativeDeliverWebViewBlocked(0L, url)
-           }
-           """)
+    assert has?(update, "MobWebViewAction.IDLE -> Unit")
+    assert has?(update, "MobWebViewAction.LOAD -> wv.loadUrl(lifecycle.request.requestedUrl)")
+    assert has?(update, "MobWebViewAction.BLOCK -> {")
+    assert has?(update, "MobBridge.nativeDeliverWebViewBlocked(")
   end
 
-  test "allows all for an empty list and otherwise uses prefix matching", %{bridge: bridge} do
-    assert has?(bridge, """
-           private fun webViewAllowsUrl(url: String, allowList: List<String>): Boolean =
-               allowList.isEmpty() || allowList.any { url.startsWith(it) }
+  test "request identity normalizes unrestricted defaults and otherwise uses prefixes", %{
+    lifecycle: lifecycle
+  } do
+    assert has?(lifecycle, """
+           fun allows(url: String): Boolean =
+               allowedPrefixes?.any { url.startsWith(it) } ?: true
            """)
 
-    assert has?(bridge, ~s|allowStr.split(",").filter { it.isNotEmpty() }|)
+    assert has?(lifecycle, ~s|allowedPrefixes = allow?.takeUnless { it.isEmpty() }?.split(",")|)
   end
 
   test "reads allow from the node and ignores an empty URL", %{webview: webview} do
-    assert has?(webview, ~s|val url = node.props["url"] as? String ?: return|)
-    assert has?(webview, "if (url.isEmpty()) return")
-    assert has?(webview, ~s|val allowStr = node.props["allow"] as? String ?: ""|)
+    assert has?(webview, ~s|url = node.props["url"] as? String|)
+    assert has?(webview, ~s|allow = node.props["allow"] as? String|)
+    assert has?(webview, "if (request.isIdle) return")
   end
 
-  test "navigation replaces the WebView while same-screen renders retain it", %{
+  test "URL and policy identity replaces the WebView independently of navigation animation", %{
     webview: webview
   } do
     assert has?(webview, """
-           key(MobBridge.LocalSlotEpoch.current) {
-               MobWebViewSlot(url, allowList, title, modifier)
+           key(request) {
+               MobWebViewSlot(request, title, modifier)
            }
            """)
+
+    refute has?(webview, "LocalSlotEpoch")
 
     [_, slot] = String.split(webview, "private fun MobWebViewSlot", parts: 2)
-    assert has?(slot, "val requestState = remember { MobWebViewRequestState() }")
+    assert has?(slot, "val lifecycle = remember { MobWebViewLifecycle(request) }")
     assert has?(slot, "AndroidView(")
 
-    assert has?(slot, """
-           onRelease = { wv ->
-               if (MobBridge.webView === wv) MobBridge.webView = null
-               filePathCallback.value?.onReceiveValue(null)
-               filePathCallback.value = null
-               wv.removeJavascriptInterface("MobNative")
-               wv.stopLoading()
-               wv.destroy()
-           }
-           """)
+    assert has?(slot, "onRelease = { wv -> lifecycle.release {")
+
+    for cleanup <- [
+          "if (MobBridge.webView === wv) MobBridge.webView = null",
+          "filePathCallback.value?.onReceiveValue(null)",
+          "wv.removeJavascriptInterface(\"MobNative\")",
+          "wv.stopLoading()",
+          "wv.webViewClient = android.webkit.WebViewClient()",
+          "wv.webChromeClient = null",
+          "wv.destroy()"
+        ] do
+      assert has?(slot, cleanup)
+    end
+  end
+
+  test "generated project ships executable lifecycle coverage" do
+    tmp = Path.join(System.tmp_dir!(), "webview_lifecycle_#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm_rf(tmp) end)
+
+    assert {:ok, dir} = ProjectGenerator.generate("webview_lifecycle_app", tmp, no_ios: true)
+
+    test_file =
+      Path.join(
+        dir,
+        "android/app/src/test/java/com/example/webview_lifecycle_app/MobWebViewLifecycleTest.kt"
+      )
+
+    assert File.exists?(test_file)
+    assert File.read!(test_file) =~ "class MobWebViewLifecycleTest"
+
+    assert File.exists?(
+             Path.join(
+               dir,
+               "android/app/src/main/java/com/example/webview_lifecycle_app/MobWebViewLifecycle.kt"
+             )
+           )
   end
 end

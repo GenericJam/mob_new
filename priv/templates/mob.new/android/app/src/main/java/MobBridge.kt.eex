@@ -6212,35 +6212,27 @@ private val MOB_JS_SHIM = """
 })();
 """.trimIndent()
 
-private fun webViewAllowsUrl(url: String, allowList: List<String>): Boolean =
-    allowList.isEmpty() || allowList.any { url.startsWith(it) }
-
-private class MobWebViewRequestState {
-    var requestedUrl: String? = null
-}
-
 @Composable
 private fun MobWebView(node: MobNode, modifier: Modifier) {
-    val url       = node.props["url"] as? String ?: return
-    if (url.isEmpty()) return
-    val allowStr  = node.props["allow"] as? String ?: ""
-    val allowList = allowStr.split(",").filter { it.isNotEmpty() }
-    val title     = node.props["title"] as? String
+    val request = MobWebViewRequest.from(
+        url = node.props["url"] as? String,
+        allow = node.props["allow"] as? String,
+    )
+    if (request.isIdle) return
+    val title = node.props["title"] as? String
 
-    key(MobBridge.LocalSlotEpoch.current) {
-        MobWebViewSlot(url, allowList, title, modifier)
+    key(request) {
+        MobWebViewSlot(request, title, modifier)
     }
 }
 
 @Composable
 private fun MobWebViewSlot(
-    url: String,
-    allowList: List<String>,
+    request: MobWebViewRequest,
     title: String?,
     modifier: Modifier,
 ) {
-    val liveAllowList by rememberUpdatedState(allowList)
-    val requestState = remember { MobWebViewRequestState() }
+    val lifecycle = remember { MobWebViewLifecycle(request) }
 
     // File-chooser plumbing for HTML <input type="file"> inside the WebView
     // (e.g. Livebook's Upload import, attachments). Without a WebChromeClient
@@ -6299,7 +6291,7 @@ private fun MobWebViewSlot(
                             request: android.webkit.WebResourceRequest
                         ): Boolean {
                             val reqUrl = request.url.toString()
-                            if (webViewAllowsUrl(reqUrl, liveAllowList)) return false
+                            if (lifecycle.request.allows(reqUrl)) return false
                             MobBridge.nativeDeliverWebViewBlocked(0L, reqUrl)
                             return true
                         }
@@ -6334,22 +6326,30 @@ private fun MobWebViewSlot(
             },
             update = { wv ->
                 MobBridge.webView = wv
-                if (requestState.requestedUrl != url) {
-                    requestState.requestedUrl = url
-                    if (webViewAllowsUrl(url, liveAllowList)) {
-                        wv.loadUrl(url)
-                    } else {
-                        MobBridge.nativeDeliverWebViewBlocked(0L, url)
+                lifecycle.apply { action ->
+                    when (action) {
+                        MobWebViewAction.IDLE -> Unit
+                        MobWebViewAction.LOAD -> wv.loadUrl(lifecycle.request.requestedUrl)
+                        MobWebViewAction.BLOCK -> {
+                            MobBridge.nativeDeliverWebViewBlocked(
+                                0L,
+                                lifecycle.request.requestedUrl,
+                            )
+                        }
                     }
                 }
             },
             onRelease = { wv ->
-                if (MobBridge.webView === wv) MobBridge.webView = null
-                filePathCallback.value?.onReceiveValue(null)
-                filePathCallback.value = null
-                wv.removeJavascriptInterface("MobNative")
-                wv.stopLoading()
-                wv.destroy()
+                lifecycle.release {
+                    if (MobBridge.webView === wv) MobBridge.webView = null
+                    filePathCallback.value?.onReceiveValue(null)
+                    filePathCallback.value = null
+                    wv.removeJavascriptInterface("MobNative")
+                    wv.stopLoading()
+                    wv.webViewClient = android.webkit.WebViewClient()
+                    wv.webChromeClient = null
+                    wv.destroy()
+                }
             }
         )
     }

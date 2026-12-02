@@ -10,6 +10,24 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+### Fixed
+- **Android WebViews apply `allow` to the initial URL and to later updates
+  (MOB-587).** The WebView client now reads the current allow-list prefixes on
+  every navigation instead of retaining the value from mount, and the initial
+  URL and later `url` prop changes use the same check. Blocked URLs are not
+  loaded and report `{:webview, :blocked, url}`, matching iOS. An absent or
+  empty `allow` still allows every URL; an explicit empty list from current mob
+  blocks every URL. WebViews are replaced between navigation slots so a new
+  screen cannot inherit a loaded page or URL check from the old screen; empty
+  URLs remain idle. Upgrading existing apps: copy the updated `MobWebView`,
+  `MobWebViewSlot`, `MobWebViewRequestState` and `webViewAllowsUrl` from
+  `MobBridge.kt` in a freshly generated app, including the
+  `androidx.compose.runtime.getValue`, `androidx.compose.runtime.key` and
+  `androidx.compose.runtime.rememberUpdatedState` imports if they are not
+  already present. The slot key uses `MobBridge.LocalSlotEpoch`, which apps
+  generated before mob_new 0.4.32 don't have; for those, replace the whole
+  `MobBridge.kt` with a freshly generated one.
+
 ## [0.6.24] - 2026-12-01
 
 ### Added

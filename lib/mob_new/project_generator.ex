@@ -18,8 +18,11 @@ defmodule MobNew.ProjectGenerator do
   universal "must change before shipping" placeholder. Override at generation
   time with the `MOB_BUNDLE_PREFIX` env var:
 
-      MOB_BUNDLE_PREFIX=net.acme mix mob.new my_cool_app
-      # → bundle_id = "net.acme.my_cool_app"
+      MOB_BUNDLE_PREFIX=net.acme mix mob.new mycoolapp
+      # → bundle_id = "net.acme.mycoolapp"
+
+  Apple rejects bundle IDs with underscores, so a snake_case app needs a
+  separate iOS ID; see the "Bundle ID" section of `Mix.Tasks.Mob.New`.
 
   We deliberately do **not** use `com.mob` — that's our reverse-DNS namespace,
   and Apple/Google enforce ownership at submission time, so a project that

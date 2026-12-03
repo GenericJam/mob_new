@@ -22,6 +22,25 @@ defmodule Mix.Tasks.Mob.New do
   detect the project's platform set from on-disk layout, so a single-platform
   project skips the absent platform's setup automatically.
 
+  ## Bundle ID
+
+  The app's bundle ID (iOS `CFBundleIdentifier`, Android `applicationId` and
+  Kotlin package) is `PREFIX.APP_NAME`. The prefix is `com.example` unless the
+  `MOB_BUNDLE_PREFIX` environment variable sets your own reverse-DNS prefix:
+
+      MOB_BUNDLE_PREFIX=com.acme mix mob.new myapp   # bundle ID com.acme.myapp
+
+  Apple rejects `com.example.*` IDs and IDs with underscores, so an app you
+  publish on iOS needs a real prefix and, for a name like `my_app`, an iOS ID
+  without the underscore. For that, set `ios_bundle_id` in `mob.exs`: mob_dev
+  stamps it into the iOS build and Android keeps the generated ID. See
+  "1.1 Pick a real bundle ID" in mob_dev's "Publishing to TestFlight" guide.
+
+  The generator writes the ID into `ios/Info.plist`, `android/app/build.gradle`,
+  `AndroidManifest.xml`, and the package declaration and directory of every
+  generated Kotlin file. Setting `MOB_BUNDLE_PREFIX` afterwards doesn't rewrite
+  them, so pick the prefix before you generate.
+
   ## Options
 
     * `--liveview`     — generate a Phoenix LiveView app wrapped in a Mob WebView.

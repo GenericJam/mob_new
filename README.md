@@ -51,6 +51,29 @@ platform set from on-disk layout, so a single-platform project skips the
 absent platform's setup automatically (no Android OTP download, no iOS
 toolchain check, etc.).
 
+### Bundle ID
+
+The generated app's bundle ID (iOS `CFBundleIdentifier`, Android
+`applicationId` and Kotlin package) is `<prefix>.<app_name>`. The prefix is
+`com.example` unless the `MOB_BUNDLE_PREFIX` environment variable sets your own
+reverse-DNS prefix:
+
+```bash
+MOB_BUNDLE_PREFIX=com.acme mix mob.new myapp   # bundle ID com.acme.myapp
+```
+
+Apple rejects `com.example.*` IDs and IDs with underscores, so an app you
+publish on iOS needs a real prefix and, for a name like `my_app`, an iOS ID
+without the underscore. For that, set `ios_bundle_id` in `mob.exs`: mob_dev
+stamps it into the iOS build and Android keeps the generated ID. See
+[1.1 Pick a real bundle ID](https://hexdocs.pm/mob_dev/publishing_to_testflight.html#1-1-pick-a-real-bundle-id)
+in mob_dev's TestFlight guide.
+
+The generator writes the ID into `ios/Info.plist`, `android/app/build.gradle`,
+`AndroidManifest.xml`, and the package declaration and directory of every
+generated Kotlin file. Setting `MOB_BUNDLE_PREFIX` afterwards doesn't rewrite
+them, so pick the prefix before you generate.
+
 ### Signed OTA and just-in-time screens (`--deliver`)
 
 `mix mob.new my_app --deliver` adds `:mob_deliver` (and, dev-only,
@@ -149,7 +172,7 @@ my_app/
 │   └── app/
 │       └── src/main/
 │           ├── AndroidManifest.xml
-│           └── java/com/mob/my_app/MainActivity.java
+│           └── java/com/example/my_app/MainActivity.kt   # path follows the bundle ID
 └── ios/
     ├── beam_main.m
     └── Info.plist

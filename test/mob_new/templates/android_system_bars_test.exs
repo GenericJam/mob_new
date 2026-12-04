@@ -11,8 +11,8 @@ defmodule MobNew.Templates.AndroidSystemBarsTest do
           )
 
   test "the roots painted behind the bars are the ones mob's renderer resolves against" do
-    # Mob.Renderer's @bar_backed_roots picks `system_bars` against a square,
-    # opaque Scroll/Column/Row root's own background, because iOS draws that
+    # Mob.Renderer's @bar_backed_roots picks `system_bars` against a opaque Scroll
+    # root's, or a square opaque Column/Row root's, own background, because iOS draws that
     # colour under the status bar. If Android painted a different set, a
     # dark Scroll root would get light icons over the theme's light strip.
     [body] =
@@ -29,9 +29,11 @@ defmodule MobNew.Templates.AndroidSystemBarsTest do
       |> Enum.sort()
 
     assert types == ["column", "row", "scroll"]
-    # Same square/opaque rules as the renderer: a rounded root is cut to its
-    # own frame, and a translucent one shows the theme through it.
-    assert body =~ ~s/(floatProp(node.props, "corner_radius") ?: 0f) > 0f) return null/
+    # Same square/opaque rules as the renderer: a rounded Column or Row is cut
+    # to its own frame (a Scroll never rounds), and a translucent root shows
+    # the theme through it.
+    assert body =~
+             ~s/node.type != "scroll" && (floatProp(node.props, "corner_radius") ?: 0f) > 0f) return null/
     assert body =~ ~s/longColorProp(node.props, "background")?.takeIf { it.alpha == 1f }/
   end
 end

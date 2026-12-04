@@ -16,15 +16,18 @@ config :mob_dev,
   # Path to your Elixir lib dir (e.g. ~/.local/share/mise/installs/elixir/1.18.4-otp-28/lib).
   elixir_lib: System.get_env("MOB_ELIXIR_LIB", :code.lib_dir(:elixir) |> to_string() |> Path.dirname()),
 
-  # iOS devices and orientations, stamped into the built app's Info.plist
-  # (they override ios/Info.plist). ios_target_devices: [:iphone, :ipad] runs
-  # full-screen on iPad, resizes and joins Split View; [:iphone] runs iPad in
-  # iPhone compatibility mode. An App Store app that has shipped iPad support
-  # can't drop it in an update. ios_orientations (:all, :portrait or
-  # :landscape) applies to iPhone; iPad always declares all four, since
-  # iPadOS 26 rotates resizable apps freely.
+  # iOS devices, stamped into the built app's Info.plist (overriding
+  # ios/Info.plist). ios_target_devices: [:iphone, :ipad] runs full-screen on
+  # iPad, resizes and joins Split View; [:iphone] runs iPad in iPhone
+  # compatibility mode. An App Store app that has shipped iPad support can't
+  # drop it in an update.
   ios_target_devices: [:iphone, :ipad],
-  ios_orientations: :all,
+
+  # Orientations on both platforms (:all, :portrait or :landscape): the
+  # iPhone orientations in the built Info.plist (iPad always declares all
+  # four, since iPadOS 26 rotates resizable apps freely), and
+  # android:screenOrientation on MainActivity in AndroidManifest.xml.
+  orientations: :all,
 
   # Open the app from <scheme>://... links: each arrives in Elixir as
   # {:link, %{url: url, source: :launch | :running}} (see Mob.Link). Takes a

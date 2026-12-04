@@ -58,6 +58,12 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 - **Generated apps require mob_dev `~> 0.7.37`.** It is the first to mark dev
   builds as development for Insider and to force release builds to
   production.
+- **Generated `mob.exs` sets `orientations: :all`** instead of
+  `ios_orientations: :all` (MOB-607). mob_dev applies `orientations` to both
+  the iOS bundle and `android:screenOrientation` on `MainActivity`, so locking
+  an app to portrait or landscape is one setting for both platforms. Needs the
+  mob_dev release that adds `orientations`; an older mob_dev ignores the key
+  and the generated `Info.plist` (all four orientations) applies.
 
 ### Fixed
 - **Apps without exqlite build for Android (MOB-609).** `build.zig` takes

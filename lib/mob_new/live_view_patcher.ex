@@ -268,15 +268,18 @@ defmodule MobNew.LiveViewPatcher do
       # android/app/src/main/AndroidManifest.xml (mob_dev refuses to build without it).
       # url_schemes: ["my-app"],
 
-      # iOS devices and orientations, stamped into the built app's Info.plist
-      # (they override ios/Info.plist). ios_target_devices: [:iphone, :ipad] runs
-      # full-screen on iPad, resizes and joins Split View; [:iphone] runs iPad in
-      # iPhone compatibility mode. An App Store app that has shipped iPad support
-      # can't drop it in an update. ios_orientations (:all, :portrait or
-      # :landscape) applies to iPhone; iPad always declares all four, since
-      # iPadOS 26 rotates resizable apps freely.
+      # iOS devices, stamped into the built app's Info.plist (overriding
+      # ios/Info.plist). ios_target_devices: [:iphone, :ipad] runs full-screen on
+      # iPad, resizes and joins Split View; [:iphone] runs iPad in iPhone
+      # compatibility mode. An App Store app that has shipped iPad support can't
+      # drop it in an update.
       ios_target_devices: [:iphone, :ipad],
-      ios_orientations: :all
+
+      # Orientations on both platforms (:all, :portrait or :landscape): the
+      # iPhone orientations in the built Info.plist (iPad always declares all
+      # four), and android:screenOrientation on MainActivity in
+      # AndroidManifest.xml.
+      orientations: :all
 
     # The on-device LiveView endpoint port. Defaults to a deterministic
     # value derived from the app name (4200..4999) so multiple Mob LV apps

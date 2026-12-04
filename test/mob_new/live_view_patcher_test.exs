@@ -427,7 +427,7 @@ defmodule MobNew.LiveViewPatcherTest do
       mob_dev = Config.Reader.read!(path)[:mob_dev]
 
       assert mob_dev[:ios_target_devices] == [:iphone, :ipad]
-      assert mob_dev[:ios_orientations] == :all
+      assert mob_dev[:orientations] == :all
     end
 
     test "offers url_schemes commented out, valid once uncommented (MOB-379)",

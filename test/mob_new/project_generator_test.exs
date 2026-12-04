@@ -862,7 +862,7 @@ defmodule MobNew.ProjectGeneratorTest do
       mob_dev = Config.Reader.read!(Path.join(dir, "mob.exs"))[:mob_dev]
 
       assert mob_dev[:ios_target_devices] == [:iphone, :ipad]
-      assert mob_dev[:ios_orientations] == :all
+      assert mob_dev[:orientations] == :all
       assert mob_dev[:multi_window] == false
     end
 

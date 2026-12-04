@@ -48,6 +48,34 @@ pages follow the Phoenix guidelines below.
 
 If you use [usage_rules](https://hexdocs.pm/usage_rules), `mix usage_rules.sync`
 picks up `deps/mob/usage-rules.md`.
+
+## Insider (runtime observation)
+
+[Insider](https://hexdocs.pm/insider) lets you observe this app while it runs
+on an iOS simulator, Android emulator, or Android phone: Logger events
+(warnings and errors by default), crash and supervisor reports, telemetry, and
+VM and process samples (mailbox lengths and shapes, never message values).
+Physical iPhones aren't supported (their node isn't on loopback). Use it to
+troubleshoot and to check that a change behaves as intended.
+
+- Install the CLI once: `mix escript.install hex insider_lab`, then put Mix's
+  escripts directory (`~/.mix/escripts`) on `PATH`.
+- Deploy a dev build (`mix mob.deploy`). On Android, run
+  `mix mob.connect --no-iex` so the node is reachable (plain `mix mob.connect`
+  opens IEx and blocks your shell). Then `mix mob.insider` prints the node,
+  the cookie file and the commands to use; `mix mob.insider <operation> [args]`
+  runs `insider-lab live <operation>` against the app's node.
+- Loop: `start`, `mark`, act (tap through the app, call code),
+  `digest --since-mark`, `stop`. Read the digest before guessing.
+- The app needs no dependency or config: mob_dev marks dev builds as
+  development and release builds as production. Dev builds only: builds
+  deployed with `mix mob.deploy` can be observed; `mix mob.release` builds are
+  refused. Dev builds disclose rich data and assume no real personal data;
+  otherwise add `{:insider, "~> 0.1", only: :dev}` (so Mix knows the app) and,
+  in `config/config.exs`,
+  `if config_env() == :dev, do: config(:insider, :live_disclosure, :strict)`
+  (dev-only, or Mix warns in test and prod, where the dependency is absent).
+- Report Insider bugs with `insider-lab live report`.
 <%= if liveview do %>
 ---
 

@@ -351,7 +351,9 @@ defmodule MobNew.ProjectGeneratorTest do
       # envelope (MOB-316) and the private dist cookie (MOB-49).
       # 0.9.40 exports mob_deliver_alert_answer, which beam_jni.c calls (MOB-610).
       assert content =~ ~s({:mob,     "~> 0.9.40"})
-      assert content =~ ~s({:mob_dev, "~> 0.7.32", only: :dev, runtime: false})
+      # mob_dev 0.7.37 marks dev builds as development for Insider and forces
+      # release builds to production; the app itself carries no Insider config.
+      assert content =~ ~s({:mob_dev, "~> 0.7.37", only: :dev, runtime: false})
       assert content =~ ~s({:mob_mishka, "~> 0.2"})
     end
 
@@ -392,6 +394,37 @@ defmodule MobNew.ProjectGeneratorTest do
       assert agents =~ "mix usage_rules.sync"
       assert agents =~ "lib/test_app/app.ex"
       refute agents =~ "Phoenix"
+    end
+
+    test "AGENTS.md briefs agents on Insider runtime observation", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      agents = File.read!(Path.join(dir, "AGENTS.md"))
+
+      assert agents =~ "## Insider (runtime observation)"
+      assert agents =~ "mix escript.install hex insider_lab"
+      assert agents =~ "`mix mob.insider`"
+      assert agents =~ "`mix mob.connect --no-iex`"
+      assert agents =~ "`digest --since-mark`"
+      assert agents =~ "The app needs no dependency or config"
+      assert agents =~ "Dev builds only"
+      assert agents =~ "`mix mob.release` builds are\n  refused"
+      refute agents =~ ":environment"
+      # Strict disclosure stays dev-only: the dependency is `only: :dev`.
+      assert agents =~ ~s({:insider, "~> 0.1", only: :dev})
+
+      assert agents =~
+               "`if config_env() == :dev, do: config(:insider, :live_disclosure, :strict)`"
+
+      refute agents =~ "set `config :insider, :live_disclosure, :strict`"
+      refute agents =~ "Dev and test"
+      refute agents =~ "messages, errors, timings"
+      assert agents =~ "insider-lab live report"
+      assert agents =~ "Physical iPhones aren't supported"
+    end
+
+    test "config.exs carries no Insider config (mob_dev marks the build)", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      refute File.read!(Path.join(dir, "config/config.exs")) =~ "insider"
     end
 
     test "CLAUDE.md is the one-line pointer to AGENTS.md", %{tmp: tmp} do
@@ -3090,6 +3123,17 @@ defmodule MobNew.ProjectGeneratorTest do
       content = File.read!(Path.join(dir, "config/dev.exs"))
       assert content =~ "LvTest.Repo"
       assert content =~ "database:"
+    end
+
+    @tag :integration
+    test "no config file carries Insider config (mob_dev marks the build)", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
+
+      for env <- ~w(config dev prod runtime test) do
+        refute File.read!(Path.join(dir, "config/#{env}.exs")) =~ "insider"
+      end
+
+      assert File.read!(Path.join(dir, "AGENTS.md")) =~ "## Insider (runtime observation)"
     end
 
     @tag :integration

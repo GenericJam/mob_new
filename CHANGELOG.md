@@ -25,6 +25,14 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   "Alerts answered by id" section of `MobBridge.kt` and
   `nativeDeliverAlertAnswer` in `beam_jni.c` from a newly generated project;
   without them, alerts still show, but tests can't see or answer them.
+- **Generated apps are ready for Insider runtime observation.** The
+  generated AGENTS.md gains an "Insider (runtime observation)" section:
+  install `insider_lab`, `mix mob.insider` for the node and commands
+  (Android: `mix mob.connect --no-iex` first), the start / mark / act /
+  digest / stop loop, and that physical iPhones aren't supported (their node
+  isn't on loopback). The app needs no `:insider` dependency or config:
+  mob_dev marks dev builds deployed with `mix mob.deploy` as development and
+  `mix mob.release` builds as production, which Insider refuses.
 - **A box's `accessibility_actions` reach TalkBack (MOB-608).** `MobBridge.kt`
   turns mob's `accessibility_actions` (`[{label, {pid, tag}}]`) into
   `CustomAccessibilityAction`s on the box's element (`boxAccessibilityActions`),
@@ -45,6 +53,11 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   phone-mode icons. Existing apps copy `applySystemBars`, the
   `system_bars` `LaunchedEffect` in `setContent`, the `NavScreen` modifier and
   `rootBarBackground` from a newly generated project.
+
+### Changed
+- **Generated apps require mob_dev `~> 0.7.37`.** It is the first to mark dev
+  builds as development for Insider and to force release builds to
+  production.
 
 ### Fixed
 - **Apps without exqlite build for Android (MOB-609).** `build.zig` takes

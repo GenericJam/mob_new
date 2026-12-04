@@ -271,6 +271,14 @@ class MainActivity : ComponentActivity() {
         // io.mob.plugin.MobActivityAware. Must run before the BEAM starts.
         io.mob.plugin.MobPluginBootstrap.registerAll(this)
 
+        // A release (non-debuggable) build runs with MOB_RELEASE=1: Mob.Dist
+        // starts no EPMD or distribution listener, and the test harness isn't
+        // bound. mob's launcher sets this too (MOB-510); setting it here as well
+        // keeps a release build off the network even when deps/mob predates that.
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
+            android.system.Os.setenv("MOB_RELEASE", "1", true)
+        }
+
         // Forward launcher-supplied env vars into the BEAM process. Set BEFORE
         // nativeStartBeam below so the BEAM (and Mob.Dist in particular) sees
         // them when it reads getenv()/System.get_env/1.

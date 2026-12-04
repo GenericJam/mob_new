@@ -350,7 +350,10 @@ defmodule MobNew.ProjectGeneratorTest do
       # native URL registrations. 0.9.8 already required the notification
       # envelope (MOB-316) and the private dist cookie (MOB-49).
       assert content =~ ~s({:mob,     "~> 0.9.33"})
-      assert content =~ ~s({:mob_dev, "~> 0.7.32", only: :dev, runtime: false})
+      # mob_dev 0.7.37 forces Insider's environment to production in release
+      # builds; without it a release would carry the dev-only
+      # `config :insider, :environment, :development`.
+      assert content =~ ~s({:mob_dev, "~> 0.7.37", only: :dev, runtime: false})
       assert content =~ ~s({:mob_mishka, "~> 0.2"})
     end
 
@@ -400,9 +403,12 @@ defmodule MobNew.ProjectGeneratorTest do
       assert agents =~ "## Insider (runtime observation)"
       assert agents =~ "mix escript.install hex insider_lab"
       assert agents =~ "`mix mob.insider`"
-      assert agents =~ "`mix mob.connect`"
+      assert agents =~ "`mix mob.connect --no-iex`"
       assert agents =~ "`digest --since-mark`"
-      assert agents =~ "Dev and test only"
+      assert agents =~ "Dev builds only"
+      assert agents =~ "`mix mob.release` builds force Insider's environment to production"
+      refute agents =~ "Dev and test"
+      refute agents =~ "messages, errors, timings"
       assert agents =~ "insider-lab live report"
       assert agents =~ "Physical iPhones aren't supported"
     end

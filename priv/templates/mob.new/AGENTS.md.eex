@@ -52,21 +52,25 @@ picks up `deps/mob/usage-rules.md`.
 ## Insider (runtime observation)
 
 [Insider](https://hexdocs.pm/insider) lets you observe this app while it runs
-on an iOS simulator, Android emulator, or Android phone: processes, messages,
-errors, timings. Physical iPhones aren't supported (their node isn't on
-loopback). Use it to troubleshoot and to check that a change behaves as intended.
+on an iOS simulator, Android emulator, or Android phone: Logger events
+(warnings and errors by default), crash and supervisor reports, telemetry, and
+VM and process samples (mailbox lengths and shapes, never message values).
+Physical iPhones aren't supported (their node isn't on loopback). Use it to
+troubleshoot and to check that a change behaves as intended.
 
 - Install the CLI once: `mix escript.install hex insider_lab`, then put Mix's
   escripts directory (`~/.mix/escripts`) on `PATH`.
-- Start the dev app (`mix mob.deploy`), then run `mix mob.insider` (on Android,
-  run `mix mob.connect` first so the node is reachable). It prints the node and cookie file and the
-  commands to use. `mix mob.insider <operation> [args]` runs
-  `insider-lab live <operation>` against the app's node.
+- Deploy a dev build (`mix mob.deploy`). On Android, run
+  `mix mob.connect --no-iex` so the node is reachable (plain `mix mob.connect`
+  opens IEx and blocks your shell). Then `mix mob.insider` prints the node,
+  the cookie file and the commands to use; `mix mob.insider <operation> [args]`
+  runs `insider-lab live <operation>` against the app's node.
 - Loop: `start`, `mark`, act (tap through the app, call code),
   `digest --since-mark`, `stop`. Read the digest before guessing.
-- Dev and test only: release builds are denied by Insider itself. Dev builds
-  disclose rich data and assume no real personal data; otherwise set
-  `config :insider, :live_disclosure, :strict`.
+- Dev builds only: builds deployed with `mix mob.deploy` can be observed;
+  `mix mob.release` builds force Insider's environment to production, so
+  Insider refuses them. Dev builds disclose rich data and assume no real
+  personal data; otherwise set `config :insider, :live_disclosure, :strict`.
 - Report Insider bugs with `insider-lab live report`.
 <%= if liveview do %>
 ---

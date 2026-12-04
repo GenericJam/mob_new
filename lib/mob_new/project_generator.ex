@@ -1119,7 +1119,9 @@ defmodule MobNew.ProjectGenerator do
 
   # Insider (runtime observation for coding agents) trusts only the node's own
   # environment, and Mix doesn't run on a device, so the dev build says so.
-  # dev.exs is only imported for dev builds, which keeps it out of releases.
+  # `mix mob.release` also runs in MIX_ENV=dev (mob_dev is `only: :dev`) and so
+  # imports dev.exs; mob_dev 0.7.37+ forces `:insider` to production when it
+  # bakes a release's config, which is why the generated app floors mob_dev there.
   defp patch_dev_config_for_insider(project_dir) do
     dev_exs = Path.join([project_dir, "config", "dev.exs"])
 
@@ -1454,6 +1456,10 @@ defmodule MobNew.ProjectGenerator do
       #
       # `~>` still allows the whole 0.9.x line above the floor.
       mob_dep = ~s({:mob,     "~> 0.9.33"})
+      # mob_dev 0.7.37 forces Insider's environment to production when it
+      # bakes a `mix mob.release` build's config; `mix mob.release` runs in
+      # MIX_ENV=dev, so an older one ships the dev-only
+      # `config :insider, :environment, :development` in releases.
       # mob_dev 0.7.32 makes the MobLaunchIcon image the template's
       # UILaunchScreen names; an older one leaves the launch screen blank.
       # mob_dev 0.7.31 requires exactly the Zig 0.17.0 the generated
@@ -1470,7 +1476,7 @@ defmodule MobNew.ProjectGenerator do
       # mob 0.9.8 also accepts only the private per-app distribution cookie
       # that mob_dev 0.7.7 hands over (MOB-49), and 0.7.4 is where mob_dev
       # builds config/*.exs into `mob_app_config`, which mob loads on device.
-      mob_dev_dep = ~s({:mob_dev, "~> 0.7.32", only: :dev, runtime: false})
+      mob_dev_dep = ~s({:mob_dev, "~> 0.7.37", only: :dev, runtime: false})
       # 0.1.3 is the first release signed with a v2 envelope (0.1.2's v1
       # signature is refused by current mob_dev); mob.exs activates the
       # plugin, and the trust gate refuses an unsigned or v1-signed one.

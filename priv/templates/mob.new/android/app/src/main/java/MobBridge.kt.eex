@@ -2763,7 +2763,7 @@ object MobBridge {
                 builder.setNegativeButton(btn["label"]) { _, _ -> nativeDeliverAlertAction(action) }
             }
             builder.setOnCancelListener { nativeDeliverAlertAction("dismiss") }
-            builder.show()
+            showAlert(builder)
         }
     }
 
@@ -2786,7 +2786,39 @@ object MobBridge {
                 builder.setNegativeButton(btn["label"]) { _, _ -> nativeDeliverAlertAction(action) }
             }
             builder.setOnCancelListener { nativeDeliverAlertAction("dismiss") }
-            builder.show()
+            showAlert(builder)
+        }
+    }
+
+    // Dialogs alert_show and action_sheet_show put up and nothing has closed
+    // yet, newest last. UI thread only. Kept so alert_dismiss can take one down
+    // for Mob.Test.answer_alert/3 (MOB-610).
+    private val openAlerts = mutableListOf<android.app.AlertDialog>()
+
+    private fun showAlert(builder: android.app.AlertDialog.Builder) {
+        val dialog = builder.create()
+        dialog.setOnDismissListener { openAlerts.remove(dialog) }
+        openAlerts.add(dialog)
+        dialog.show()
+    }
+
+    // Takes the newest open alert or action sheet down without delivering any
+    // of its actions: dismiss() runs no button listener and, unlike cancel(),
+    // not the cancel listener either. Mob.Test.answer_alert/3 delivers the
+    // pressed button's action itself. Cached optional by mob_nif.zig as
+    // ("alert_dismiss", "()V").
+    @JvmStatic
+    fun alert_dismiss() {
+        val activity = activityRef?.get() ?: return
+        activity.runOnUiThread {
+            // Skip one that went with its window (the activity was recreated).
+            while (openAlerts.isNotEmpty()) {
+                val dialog = openAlerts.removeAt(openAlerts.size - 1)
+                if (dialog.isShowing) {
+                    dialog.dismiss()
+                    break
+                }
+            }
         }
     }
 

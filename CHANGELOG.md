@@ -11,6 +11,15 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 ## [Unreleased]
 
 ### Added
+- **Tests can answer alerts on Android (MOB-610).** `MobBridge.kt` keeps the
+  dialogs `alert_show` and `action_sheet_show` put up (`openAlerts`, through
+  `showAlert`), and a new `alert_dismiss` closes the newest one without
+  delivering any of its actions. mob's `Mob.Test.answer_alert/2` uses it to
+  press a button by label, then delivers that button's action itself.
+  Existing apps copy `openAlerts`, `showAlert` and `alert_dismiss` from a newly
+  generated project, and show both dialogs with `showAlert(builder)`; without
+  them `answer_alert/2` returns `{:error, :not_loaded}`. Needs mob with
+  MOB-610.
 - **A box's `accessibility_actions` reach TalkBack (MOB-608).** `MobBridge.kt`
   turns mob's `accessibility_actions` (`[{label, {pid, tag}}]`) into
   `CustomAccessibilityAction`s on the box's element (`boxAccessibilityActions`),

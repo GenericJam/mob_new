@@ -11,6 +11,13 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 ## [Unreleased]
 
 ### Added
+- **A box's `accessibility_actions` reach TalkBack (MOB-608).** `MobBridge.kt`
+  turns mob's `accessibility_actions` (`[{label, {pid, tag}}]`) into
+  `CustomAccessibilityAction`s on the box's element (`boxAccessibilityActions`),
+  each sending `{:tap, tag}`, as VoiceOver's actions rotor does on iOS. A box
+  with actions is merged into one element, as one with a label already is.
+  Existing apps copy `boxAccessibilityActions` and the box's semantics block
+  from a newly generated project. Needs mob with MOB-608.
 - **Status and navigation bars follow the screen (MOB-604).** `MainActivity`
   applies the root's `system_bars` prop (resolved by mob's renderer on every
   frame) with `enableEdgeToEdge(SystemBarStyle…)`: light icons over a dark

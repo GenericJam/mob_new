@@ -106,8 +106,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -4754,12 +4756,17 @@ private fun RenderNodeInner(node: MobNode, modifier: Modifier) {
             // each child stays its own node, so TalkBack walks into a
             // "button" and reads its children as separate elements. Matches
             // the iOS side, which collapses on the same condition.
+            // accessibility_actions (MOB-608): TalkBack's actions menu. Each
+            // fires its handle as a tap, so the screen gets {:tap, tag}.
+            val accessibilityActions = boxAccessibilityActions(node.props)
             val accessibilityModifier = Modifier.semantics(
-                mergeDescendants = accessibilityLabel != null || isButton,
+                mergeDescendants = accessibilityLabel != null || isButton ||
+                    accessibilityActions.isNotEmpty(),
             ) {
                 if (accessibilityLabel != null) contentDescription = accessibilityLabel
                 if (isButton) role = Role.Button
                 if (isDisabled) disabled()
+                if (accessibilityActions.isNotEmpty()) customActions = accessibilityActions
             }
             val boxModifier = (if (hasWidth || explicitlyIntrinsic) m else m.fillMaxWidth())
                 .then(accessibilityModifier)
@@ -7571,6 +7578,23 @@ private fun rowAlignProp(props: Map<String, Any?>): Alignment.Vertical =
         "bottom" -> Alignment.Bottom
         else     -> Alignment.CenterVertically
     }
+
+/**
+ * A box's `accessibility_actions` (MOB-608): `[{"label", "on_action"}, …]` from
+ * Mob.Renderer. Each becomes a TalkBack custom action that sends its handle as
+ * a tap, as VoiceOver's actions rotor does on iOS. Malformed entries are
+ * skipped.
+ */
+internal fun boxAccessibilityActions(props: Map<String, Any?>): List<CustomAccessibilityAction> {
+    val raw = props["accessibility_actions"] as? JSONArray ?: return emptyList()
+    return (0 until raw.length()).mapNotNull { i ->
+        val entry = raw.optJSONObject(i) ?: return@mapNotNull null
+        val label = entry.optString("label").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        if (!entry.has("on_action")) return@mapNotNull null
+        val handle = entry.optInt("on_action")
+        CustomAccessibilityAction(label) { MobBridge.nativeSendTap(handle); true }
+    }
+}
 
 // 2D alignment for Box content — same string keys as iOS so the
 // renderer doesn't have to discriminate per platform.

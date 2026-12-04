@@ -7579,8 +7579,6 @@ private fun rowAlignProp(props: Map<String, Any?>): Alignment.Vertical =
         else     -> Alignment.CenterVertically
     }
 
-// 2D alignment for Box content — same string keys as iOS so the
-// renderer doesn't have to discriminate per platform.
 /**
  * A box's `accessibility_actions` (MOB-608): `[{"label", "on_action"}, …]` from
  * Mob.Renderer. Each becomes a TalkBack custom action that sends its handle as
@@ -7598,6 +7596,8 @@ internal fun boxAccessibilityActions(props: Map<String, Any?>): List<CustomAcces
     }
 }
 
+// 2D alignment for Box content — same string keys as iOS so the
+// renderer doesn't have to discriminate per platform.
 private fun boxAlignProp(props: Map<String, Any?>): Alignment =
     when (props["align"] as? String) {
         "center"          -> Alignment.Center

@@ -24,7 +24,7 @@
         <string>arm64</string>
     </array>
     <!-- Universal: iPhone (1) and iPad (2), the only families the iOS 27.0 SDK
-         defines. mob.exs `ios_target_devices` and `ios_orientations` override
+         defines. mob.exs `ios_target_devices` and `orientations` override
          UIDeviceFamily and both orientation keys in the built app. -->
     <key>UIDeviceFamily</key>
     <array>

@@ -10,6 +10,14 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+### Changed
+- **Generated `mob.exs` sets `orientations: :all`** instead of
+  `ios_orientations: :all` (MOB-607). mob_dev applies `orientations` to both
+  the iOS bundle and `android:screenOrientation` on `MainActivity`, so locking
+  an app to portrait or landscape is one setting for both platforms. Needs the
+  mob_dev release that adds `orientations`; an older mob_dev ignores the key
+  and the generated `Info.plist` (all four orientations) applies.
+
 ## [0.6.26] - 2026-12-03
 
 ### Changed

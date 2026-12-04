@@ -10,6 +10,18 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+### Added
+- **Status and navigation bars follow the screen (MOB-604).** `MainActivity`
+  applies the root's `system_bars` prop (resolved by mob's renderer on every
+  frame) with `enableEdgeToEdge(SystemBarStyle…)`: light icons over a dark
+  screen, dark over a light one, whatever the phone's light/dark setting. A
+  square Column or Row root's opaque `background` is also painted behind the
+  status and navigation bars (`rootBarBackground` in `MobBridge.kt`), as iOS
+  already draws it under the status bar, so a dark camera screen no longer
+  sits under a light strip. Existing apps copy `applySystemBars`, the
+  `system_bars` `LaunchedEffect` in `setContent`, the `NavScreen` modifier and
+  `rootBarBackground` from a newly generated project.
+
 ## [0.6.26] - 2026-12-03
 
 ### Changed

@@ -275,7 +275,10 @@ class MainActivity : ComponentActivity() {
         // starts no EPMD or distribution listener, and the test harness isn't
         // bound. mob's launcher sets this too (MOB-510); setting it here as well
         // keeps a release build off the network even when deps/mob predates that.
-        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
+        // Written once: on a re-create the BEAM may be reading the environment.
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0 &&
+            android.system.Os.getenv("MOB_RELEASE") != "1"
+        ) {
             android.system.Os.setenv("MOB_RELEASE", "1", true)
         }
 

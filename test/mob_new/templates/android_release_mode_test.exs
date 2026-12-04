@@ -20,7 +20,8 @@ defmodule MobNew.Templates.AndroidReleaseModeTest do
     [_, on_create] = String.split(main, "override fun onCreate(", parts: 2)
 
     guard =
-      "if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) " <>
+      "if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0 && " <>
+        ~s|android.system.Os.getenv("MOB_RELEASE") != "1" ) | <>
         ~s|{ android.system.Os.setenv("MOB_RELEASE", "1", true) }|
 
     [before_guard, after_guard] = String.split(on_create, guard, parts: 2)

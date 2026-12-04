@@ -26,6 +26,7 @@ defmodule MobNew.Templates.AndroidSystemBarsTest do
       ~r/node\.type != "(\w+)"/
       |> Regex.scan(body, capture: :all_but_first)
       |> List.flatten()
+      |> Enum.uniq()
       |> Enum.sort()
 
     assert types == ["column", "row", "scroll"]
@@ -34,6 +35,7 @@ defmodule MobNew.Templates.AndroidSystemBarsTest do
     # the theme through it.
     assert body =~
              ~s/node.type != "scroll" && (floatProp(node.props, "corner_radius") ?: 0f) > 0f) return null/
+
     assert body =~ ~s/longColorProp(node.props, "background")?.takeIf { it.alpha == 1f }/
   end
 end

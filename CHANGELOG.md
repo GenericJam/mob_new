@@ -19,6 +19,27 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   mob. Regeneration isn't needed. The template line protects a release build
   whose `deps/mob` predates that fix. (MOB-510)
 
+### Fixed
+- **iOS: a header change in mob rebuilds the objects that include it.** The
+  generated `ios/build.zig` and `ios/build_device.zig` compile ObjC and Swift
+  with `xcrun` steps that zig tracked only by their `.m` / `.swift` inputs. A
+  header-only change in mob (a property added to `ios/MobNode.h`) reused the
+  old `MobNode.o`, and the app crashed with `unrecognized selector`.
+  `addObjcObject` now passes clang `-MD -MF` and registers the dependency
+  file with zig (`addDepFileOutputArg2`), so a change to any header a compile
+  read (mob's, OTP's, `MobApp-Swift.h`, the SDK's) reruns it; the Swift step
+  tracks every mob `ios/*.h`, which it reads through the bridging header.
+  (MOB-407)
+
+### Upgrading
+- **An app generated before this release** gets the iOS lines from mob_dev:
+  its native build adds them to `ios/build.zig` and `ios/build_device.zig`
+  (and says so) when they're missing. With an older mob_dev, copy them from a
+  freshly generated app: the `.h` branch of the Swift step's mob `ios/` glob
+  and the two lines before `run.addArg("-c");` in `addObjcObject`. mob_dev
+  also adds the armeabi-v7a `-mfloat-abi=softfp` flag (0.6.19) to an Android
+  `build.zig` that predates it. (MOB-407, MOB-521)
+
 ## [0.6.27] - 2026-12-04
 
 ### Added

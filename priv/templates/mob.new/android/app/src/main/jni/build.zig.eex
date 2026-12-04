@@ -120,6 +120,12 @@ pub fn build(b: *std.Build) void {
     // real time on a moto e (msm8953); with it, 53 % (MOB-522). Every C flag
     // set below carries it. Zig's own codegen (the .zig objects) has no such
     // switch and stays soft-float, which links fine for the same reason.
+    // No -mfpu: Zig's armv7 baseline already enables VFPv3-D32 and NEON, and
+    // the target features it passes clang override -mfpu (-mfpu=neon leaves
+    // the objects byte-identical). With softfp clang defines __ARM_NEON, but
+    // NEON intrinsics crash Zig's LLVM ARM backend ("Do not know how to split
+    // this operator's operand"), so C NIFs must not take an intrinsics path
+    // on armeabi-v7a (MOB-521).
     const float_abi_flags: []const []const u8 =
         if (std.mem.eql(u8, abi, "armeabi-v7a")) &.{"-mfloat-abi=softfp"} else &.{};
     // Built as a mutable buffer so we can conditionally append static-NIF

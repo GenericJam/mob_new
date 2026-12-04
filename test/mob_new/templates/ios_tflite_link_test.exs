@@ -160,7 +160,8 @@ defmodule MobNew.Templates.IosTfliteLinkTest do
 
   # Minimal stand-ins: tiny sources zig compiles for real, an empty OTP and SDK
   # tree (the link is faked), and an `xcrun` that logs each invocation's
-  # arguments and touches every output it names.
+  # arguments and touches every output it names (`-MF`: the ObjC compiles'
+  # dependency files, which zig reads after the step).
   defp write_stubs(tmp) do
     root = Path.join(tmp, "stubs")
     mob = Path.join(root, "mob")
@@ -206,7 +207,7 @@ defmodule MobNew.Templates.IosTfliteLinkTest do
     prev=
     for a in "$@"; do
       case "$prev" in
-        -o|-emit-objc-header-path) mkdir -p "$(dirname "$a")"; : > "$a" ;;
+        -o|-emit-objc-header-path|-MF) mkdir -p "$(dirname "$a")"; : > "$a" ;;
       esac
       prev=$a
     done

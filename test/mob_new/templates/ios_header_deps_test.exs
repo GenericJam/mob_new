@@ -1,0 +1,214 @@
+defmodule MobNew.Templates.IosHeaderDepsTest do
+  # MOB-407: the iOS build files compile ObjC and Swift through `xcrun` Run
+  # steps, and addFileArg tracked only the .m (and the .swift files). After mob
+  # added a property to ios/MobNode.h, an incremental build reused the old
+  # MobNode.o, the app linked, and it crashed on the first text field with
+  # `-[MobNode setOnFinalizeText:]: unrecognized selector`. The ObjC steps now
+  # hand zig clang's dependency file and the Swift step tracks mob's headers.
+  # This runs each generated build file for real, with the real compilers and
+  # a faked link, edits a mob header between builds and checks which steps
+  # zig reran.
+  use ExUnit.Case, async: true
+
+  alias MobNew.ProjectGenerator
+
+  cond do
+    System.find_executable("zig") == nil -> @moduletag skip: "zig not on PATH"
+    System.find_executable("xcrun") == nil -> @moduletag skip: "xcrun not on PATH (needs Xcode)"
+    true -> :ok
+  end
+
+  # A cold zig cache (CI) compiles compiler_rt for each target first.
+  @moduletag timeout: :timer.minutes(5)
+
+  @node_h """
+  #import <Foundation/Foundation.h>
+  @interface MobNode : NSObject
+  @property (nonatomic, copy) NSString *text;
+  @end
+  """
+
+  setup do
+    tmp = Path.join(System.tmp_dir!(), "ios_header_deps_#{System.unique_integer([:positive])}")
+    File.mkdir_p!(tmp)
+    on_exit(fn -> File.rm_rf!(tmp) end)
+    {:ok, project} = ProjectGenerator.generate("deps_app", tmp)
+    %{tmp: tmp, project: project, stubs: write_stubs(tmp, project)}
+  end
+
+  for {template, sdk} <- [{"build.zig", "iphonesimulator"}, {"build_device.zig", "iphoneos"}] do
+    test "#{template}: a mob header edit recompiles the ObjC and Swift that read it", ctx do
+      first = build(ctx, unquote(template), unquote(sdk), "first")
+      assert compiled?(first, "MobNode.m") and compiled?(first, "mob_beam.m")
+      assert swift_compiled?(first)
+
+      # Nothing changed: the dependency files must not make every build dirty.
+      unchanged = build(ctx, unquote(template), unquote(sdk), "unchanged")
+      assert compile_calls(unchanged) == []
+
+      File.write!(
+        Path.join(ctx.stubs.mob, "ios/MobNode.h"),
+        String.replace(@node_h, "@end", "@property (nonatomic, copy) id onFinalizeText;\n@end")
+      )
+
+      edited = build(ctx, unquote(template), unquote(sdk), "edited")
+      assert compiled?(edited, "MobNode.m"), "MobNode.o was reused after MobNode.h changed"
+      assert swift_compiled?(edited), "swiftc didn't rerun after a bridged header changed"
+      refute compiled?(edited, "mob_beam.m"), "mob_beam.m doesn't include MobNode.h"
+    end
+  end
+
+  defp compiled?(calls, source) do
+    Enum.any?(compile_calls(calls), fn call -> Enum.any?(call, &(Path.basename(&1) == source)) end)
+  end
+
+  defp swift_compiled?(calls), do: Enum.any?(compile_calls(calls), &("swiftc" in &1))
+
+  # Every xcrun call except the (faked) link.
+  defp compile_calls(calls), do: Enum.reject(calls, &("-dead_strip" in &1))
+
+  # Runs `zig build binary` (one zig cache per template, shared by the test's
+  # builds) and returns each xcrun call's arguments.
+  defp build(ctx, template, sdk, run) do
+    s = ctx.stubs
+    ios = Path.join(ctx.project, "ios")
+    # One file per xcrun call: zig runs them in parallel.
+    log = Path.join(ctx.tmp, "xcrun-#{template}-#{run}")
+    File.mkdir_p!(log)
+
+    {sdkroot, 0} = System.cmd("xcrun", ["--sdk", sdk, "--show-sdk-path"])
+
+    device_args =
+      if template == "build_device.zig",
+        do: ["-Dotp_release=0", "-Depmd_build_src=#{s.epmd}", "-Derrno_compat=#{s.errno_compat}"],
+        else: []
+
+    args =
+      [
+        "build",
+        "--build-file",
+        Path.join(ios, template),
+        "binary",
+        "-Dmob_dir=#{s.mob}",
+        "-Dotp_root=#{s.otp}",
+        "-Derts_vsn=erts-0",
+        "-Dsdkroot=#{String.trim(sdkroot)}",
+        "-Ddriver_tab=#{s.driver_tab}",
+        "-Denif_keepalive=#{s.enif_keepalive}",
+        "-Dproject_ios_dir=#{ios}",
+        "-Dmodule_name=DepsApp",
+        "--cache-dir",
+        Path.join(ctx.tmp, "zig-cache-#{template}"),
+        "--prefix",
+        Path.join(ctx.tmp, "zig-out-#{template}")
+      ] ++ device_args
+
+    {out, status} =
+      System.cmd("zig", args,
+        cd: ios,
+        env: [{"XCRUN_LOG", log}, {"PATH", "#{s.bin}:#{System.get_env("PATH")}"}],
+        stderr_to_stdout: true
+      )
+
+    assert status == 0, "zig build (#{template}, #{run}) failed:\n#{out}"
+
+    log
+    |> Path.join("call.*")
+    |> Path.wildcard()
+    |> Enum.map(&(&1 |> File.read!() |> String.split("\n", trim: true)))
+  end
+
+  # A mob/ios tree the real compilers build: MobNode.m and the bridging header
+  # (so the Swift) include MobNode.h, mob_beam.m includes nothing of mob's.
+  # Several Swift files, as in mob: swiftc's driver takes another path from
+  # three inputs on. The project's AppDelegate.m / beam_main.m are replaced
+  # with self-contained ones, the OTP tree is empty, and `xcrun` logs each
+  # call, runs the compiles for real and fakes the link (no OTP libraries to
+  # link against).
+  defp write_stubs(tmp, project) do
+    root = Path.join(tmp, "stubs")
+    mob = Path.join(root, "mob")
+    otp = Path.join(root, "otp")
+    bin = Path.join(root, "bin")
+    src = Path.join(root, "src")
+
+    for dir <- [Path.join(mob, "ios"), Path.join(otp, "erts-0/include"), bin, src] do
+      File.mkdir_p!(dir)
+    end
+
+    ios = Path.join(mob, "ios")
+    File.write!(Path.join(ios, "MobNode.h"), @node_h)
+
+    File.write!(
+      Path.join(ios, "MobNode.m"),
+      ~s(#import "MobNode.h"\n@implementation MobNode\n@end\n)
+    )
+
+    File.write!(Path.join(ios, "mob_nif.m"), "int mob_nif_stub(void) { return 0; }\n")
+    File.write!(Path.join(ios, "mob_beam.m"), "int mob_beam_stub(void) { return 0; }\n")
+    File.write!(Path.join(ios, "MobDemo-Bridging-Header.h"), ~s(#import "MobNode.h"\n))
+
+    File.write!(
+      Path.join(ios, "MobText.swift"),
+      "import Foundation\npublic func mobNodeText(_ node: MobNode) -> String? { node.text }\n"
+    )
+
+    for n <- 1..3 do
+      File.write!(
+        Path.join(ios, "MobView#{n}.swift"),
+        "public func mobView#{n}() -> Int { #{n} }\n"
+      )
+    end
+
+    for name <- ~w(AppDelegate beam_main) do
+      File.write!(Path.join(project, "ios/#{name}.m"), "int #{name}_stub(void) { return 0; }\n")
+    end
+
+    driver_tab = Path.join(src, "driver_tab_ios.zig")
+    File.write!(driver_tab, "export fn driver_tab_stub() void {}\n")
+    enif_keepalive = Path.join(src, "enif_keepalive.c")
+    File.write!(enif_keepalive, "int enif_keepalive_stub(void) { return 0; }\n")
+    epmd = Path.join(src, "epmd")
+    epmd_src = Path.join(epmd, "erts/epmd/src")
+    File.mkdir_p!(epmd_src)
+
+    for name <- ~w(epmd epmd_srv epmd_cli) do
+      File.write!(Path.join(epmd_src, "#{name}.c"), "int #{name}_stub(void) { return 0; }\n")
+    end
+
+    errno_compat = Path.join(src, "errno_compat.c")
+    File.write!(errno_compat, "int errno_compat_stub(void) { return 0; }\n")
+
+    xcrun = Path.join(bin, "xcrun")
+
+    File.write!(xcrun, """
+    #!/bin/sh
+    case " $* " in
+      *" --show-sdk-path "*|*" --show-sdk-version "*) exec #{System.find_executable("xcrun")} "$@" ;;
+    esac
+    printf '%s\\n' "$@" > "$(mktemp "$XCRUN_LOG/call.XXXXXX")"
+    case " $* " in
+      *" -dead_strip "*)
+        prev=
+        for a in "$@"; do
+          if [ "$prev" = "-o" ]; then : > "$a"; fi
+          prev=$a
+        done
+        exit 0 ;;
+    esac
+    exec #{System.find_executable("xcrun")} "$@"
+    """)
+
+    File.chmod!(xcrun, 0o755)
+
+    %{
+      mob: mob,
+      otp: otp,
+      bin: bin,
+      driver_tab: driver_tab,
+      enif_keepalive: enif_keepalive,
+      epmd: epmd,
+      errno_compat: errno_compat
+    }
+  end
+end

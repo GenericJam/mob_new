@@ -169,11 +169,14 @@ endif()  # NOT EXISTS ZIG_LIB_SO
 
 # ── exqlite / SQLite NIF ──────────────────────────────────────────────────────
 # As of Phase 2 iter 11, build.zig owns sqlite3_nif's compile + link
-# (mirrors libsqlite3_nif.so into jniLibs/<abi>/ alongside lib<app>.so).
-# CMake only takes over when build.zig didn't run — same fallback logic
-# as the main library above.
-set(ZIG_SQLITE_SO "${_PROJECT_ROOT}/android/app/src/main/jniLibs/${ANDROID_ABI}/libsqlite3_nif.so")
-if(NOT EXISTS "${ZIG_SQLITE_SO}")
+# (mirrors libsqlite3_nif.so into jniLibs/<abi>/ alongside lib<app>.so), and
+# builds it only when mob_dev passes -Dexqlite_src, i.e. when the app depends
+# on exqlite. So CMake leaves SQLite alone whenever build.zig ran (the
+# lib<app>.so is there), with or without exqlite. Without Mix (Android
+# Studio sync, a bare ./gradlew) it builds the NIF when deps/ has exqlite's
+# sources; that's the closest this fallback can get to the dependency tree
+# (MOB-609).
+if(NOT EXISTS "${ZIG_LIB_SO}" AND EXISTS "${MOB_DEPS_DIR}/exqlite/c_src/sqlite3_nif.c")
     add_library(sqlite3_nif SHARED
         ${MOB_DEPS_DIR}/exqlite/c_src/sqlite3_nif.c
         ${MOB_DEPS_DIR}/exqlite/c_src/sqlite3.c
@@ -218,4 +221,4 @@ if(NOT EXISTS "${ZIG_SQLITE_SO}")
         log
         m
     )
-endif()  # NOT EXISTS ZIG_SQLITE_SO
+endif()  # NOT EXISTS ZIG_LIB_SO AND exqlite sources

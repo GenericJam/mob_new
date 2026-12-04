@@ -10,13 +10,73 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+### Added
+- **Tests can see and answer alerts on Android (MOB-610).** `MobBridge.kt`
+  gains `alert_open`, `action_sheet_open`, `alert_answer` and `alert_dismiss`.
+  They keep each dialog under the id mob gives it, with the screen its answer
+  goes to, and every way one closes (a button, back, a tap outside, mob's
+  `Mob.Test.answer_alert/2`) goes through one completion that claims the id
+  first. So an alert is answered once, after it has closed, to the screen
+  that showed it (through the new `nativeDeliverAlertAnswer` in
+  `beam_jni.c`). `alert_show` and `action_sheet_show` stay for a mob from
+  before MOB-610. Generated apps now need mob 0.9.40 (`~> 0.9.40`), the
+  release that carries MOB-610: `beam_jni.c` links mob's
+  `mob_deliver_alert_answer`. Release mob first. Existing apps copy the
+  "Alerts answered by id" section of `MobBridge.kt` and
+  `nativeDeliverAlertAnswer` in `beam_jni.c` from a newly generated project;
+  without them, alerts still show, but tests can't see or answer them.
+- **Generated apps are ready for Insider runtime observation.** The
+  generated AGENTS.md gains an "Insider (runtime observation)" section:
+  install `insider_lab`, `mix mob.insider` for the node and commands
+  (Android: `mix mob.connect --no-iex` first), the start / mark / act /
+  digest / stop loop, and that physical iPhones aren't supported (their node
+  isn't on loopback). The app needs no `:insider` dependency or config:
+  mob_dev marks dev builds deployed with `mix mob.deploy` as development and
+  `mix mob.release` builds as production, which Insider refuses.
+- **A box's `accessibility_actions` reach TalkBack (MOB-608).** `MobBridge.kt`
+  turns mob's `accessibility_actions` (`[{label, {pid, tag}}]`) into
+  `CustomAccessibilityAction`s on the box's element (`boxAccessibilityActions`),
+  each sending `{:tap, tag}`, as VoiceOver's actions rotor does on iOS. A box
+  with actions is merged into one element, as one with a label already is.
+  Existing apps copy `boxAccessibilityActions` and the box's semantics block
+  from a newly generated project. Needs mob with MOB-608.
+- **Status and navigation bars follow the screen (MOB-604).** `MainActivity`
+  applies the root's `system_bars` prop (resolved by mob's renderer on every
+  frame) with `enableEdgeToEdge(SystemBarStyle…)`: light icons over a dark
+  screen, dark over a light one, whatever the phone's light/dark setting. A
+  square Scroll, Column or Row root's opaque `background` is also painted
+  behind the status and navigation bars (`rootBarBackground` in
+  `MobBridge.kt`), as iOS already draws it under the status bar, so a dark
+  camera screen no longer sits under a light strip. Release this together
+  with mob's renderer change (mob#287), which resolves `system_bars`:
+  without it, Android paints a dark root under the bars but keeps the
+  phone-mode icons. Existing apps copy `applySystemBars`, the
+  `system_bars` `LaunchedEffect` in `setContent`, the `NavScreen` modifier and
+  `rootBarBackground` from a newly generated project.
+
 ### Changed
+- **Generated apps require mob_dev `~> 0.7.37`.** It is the first to mark dev
+  builds as development for Insider and to force release builds to
+  production.
 - **Generated `mob.exs` sets `orientations: :all`** instead of
   `ios_orientations: :all` (MOB-607). mob_dev applies `orientations` to both
   the iOS bundle and `android:screenOrientation` on `MainActivity`, so locking
   an app to portrait or landscape is one setting for both platforms. Needs the
   mob_dev release that adds `orientations`; an older mob_dev ignores the key
   and the generated `Info.plist` (all four orientations) applies.
+
+### Fixed
+- **Apps without exqlite build for Android (MOB-609).** `build.zig` takes
+  `-Dexqlite_src` as an optional option and builds no `libsqlite3_nif.so`
+  without it; mob_dev passes it only when exqlite is a dependency (needs
+  mob_dev with MOB-609). `CMakeLists.txt` builds `sqlite3_nif` only when
+  `build.zig` didn't run and `deps/` has exqlite's sources. Existing apps
+  without exqlite copy both changes: in `build.zig`,
+  `const exqlite_src = b.option([]const u8, "exqlite_src", "...") orelse "";`
+  plus `if (exqlite_src.len == 0) return;` before the exqlite / SQLite NIF
+  block; in `CMakeLists.txt`, gate the `sqlite3_nif` block on
+  `NOT EXISTS "${ZIG_LIB_SO}" AND EXISTS "${MOB_DEPS_DIR}/exqlite/c_src/sqlite3_nif.c"`.
+  Apps with exqlite need no change.
 
 ## [0.6.26] - 2026-12-03
 

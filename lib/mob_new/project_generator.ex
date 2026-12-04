@@ -1360,10 +1360,13 @@ defmodule MobNew.ProjectGenerator do
 
       {mob_dep, mob_dev_dep, mob_mishka_dep, mob_dir}
     else
-      # Floor at 0.9.33, not "~> 0.9". Generated code depends on a specific
+      # Floor at 0.9.40, not "~> 0.9". Generated code depends on a specific
       # mob, and each dependency fails late and confusingly under a looser
       # constraint:
       #
+      #   * beam_jni.c's `nativeDeliverAlertAnswer` stub calls
+      #     `mob_deliver_alert_answer`, new in 0.9.40 (MOB-610). On an older
+      #     mob the Android native build fails to link.
       #   * The template's iOS launch screen shows MobLaunchIcon, and mob's
       #     boot screen draws the same icon in the same place from 0.9.33; an
       #     older mob hands the icon over to a spinner on black.
@@ -1429,7 +1432,10 @@ defmodule MobNew.ProjectGenerator do
       #     Box accessibility props are validated and encoded from 0.7.32.
       #
       # `~>` still allows the whole 0.9.x line above the floor.
-      mob_dep = ~s({:mob,     "~> 0.9.33"})
+      mob_dep = ~s({:mob,     "~> 0.9.40"})
+      # mob_dev 0.7.37 marks dev builds as development for Insider and
+      # forces `mix mob.release` builds to production, so the generated app
+      # needs no `:insider` dependency or config (AGENTS.md's Insider section).
       # mob_dev 0.7.32 makes the MobLaunchIcon image the template's
       # UILaunchScreen names; an older one leaves the launch screen blank.
       # mob_dev 0.7.31 requires exactly the Zig 0.17.0 the generated
@@ -1446,7 +1452,7 @@ defmodule MobNew.ProjectGenerator do
       # mob 0.9.8 also accepts only the private per-app distribution cookie
       # that mob_dev 0.7.7 hands over (MOB-49), and 0.7.4 is where mob_dev
       # builds config/*.exs into `mob_app_config`, which mob loads on device.
-      mob_dev_dep = ~s({:mob_dev, "~> 0.7.32", only: :dev, runtime: false})
+      mob_dev_dep = ~s({:mob_dev, "~> 0.7.37", only: :dev, runtime: false})
       # 0.1.3 is the first release signed with a v2 envelope (0.1.2's v1
       # signature is refused by current mob_dev); mob.exs activates the
       # plugin, and the trust gate refuses an unsigned or v1-signed one.

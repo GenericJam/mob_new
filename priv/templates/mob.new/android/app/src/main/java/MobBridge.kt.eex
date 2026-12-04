@@ -2790,6 +2790,111 @@ object MobBridge {
         }
     }
 
+    // ── Alerts answered by id (MOB-610) ──────────────────────────────────
+    // mob's Mob.Alert gives each alert an id, and the pid (as a jlong, 0 for
+    // none) of the screen its answer goes to. Every way one closes (a button,
+    // back, a tap outside, alert_answer from Mob.Test.answer_alert/2,
+    // alert_dismiss when that screen stops) goes through completeAlert, which
+    // claims the id first, so an alert answers once, and only after it is off
+    // screen. A null action closes it unanswered. alert_show /
+    // action_sheet_show above are what a mob from before MOB-610 calls. UI
+    // thread only.
+
+    @JvmStatic external fun nativeDeliverAlertAnswer(owner: Long, id: Long, action: String?)
+
+    private class OpenAlert(
+        val owner: Long,
+        val dialog: android.app.AlertDialog,
+        val actions: List<String>,
+    )
+
+    private val openAlerts = HashMap<Long, OpenAlert>()
+
+    private fun completeAlert(id: Long, action: String?) {
+        val open = openAlerts.remove(id) ?: return
+        if (open.dialog.isShowing) open.dialog.dismiss()
+        nativeDeliverAlertAnswer(open.owner, id, action)
+    }
+
+    private fun openAlert(id: Long, owner: Long, builder: android.app.AlertDialog.Builder, actions: List<String>) {
+        val dialog = builder.create()
+        // Closed without a button (back, a tap outside): answered :dismiss. A
+        // button's own completion runs first and claims the id.
+        dialog.setOnDismissListener { completeAlert(id, "dismiss") }
+        openAlerts[id] = OpenAlert(owner, dialog, actions)
+        dialog.show()
+    }
+
+    // False when there is no activity to show it in, so mob keeps no record of
+    // an alert nobody will see. Cached by mob_nif.zig as ("alert_open",
+    // "(JJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z").
+    @JvmStatic
+    fun alert_open(id: Long, owner: Long, title: String, message: String, buttonsJson: String): Boolean {
+        val activity = activityRef?.get() ?: return false
+        val buttons = parseButtonsJson(buttonsJson)
+        val actions = buttons.map { it["action"] ?: "dismiss" }
+        activity.runOnUiThread {
+            val builder = android.app.AlertDialog.Builder(activity)
+            if (title.isNotEmpty()) builder.setTitle(title)
+            if (message.isNotEmpty()) builder.setMessage(message)
+            val positives = buttons.withIndex().filter { it.value["style"] != "cancel" }
+            val cancels   = buttons.withIndex().filter { it.value["style"] == "cancel" }
+            positives.getOrNull(0)?.let { (i, btn) ->
+                builder.setPositiveButton(btn["label"]) { _, _ -> completeAlert(id, actions[i]) }
+            }
+            positives.getOrNull(1)?.let { (i, btn) ->
+                builder.setNeutralButton(btn["label"]) { _, _ -> completeAlert(id, actions[i]) }
+            }
+            cancels.firstOrNull()?.let { (i, btn) ->
+                builder.setNegativeButton(btn["label"]) { _, _ -> completeAlert(id, actions[i]) }
+            }
+            openAlert(id, owner, builder, actions)
+        }
+        return true
+    }
+
+    // Like alert_open. Cached as ("action_sheet_open",
+    // "(JJLjava/lang/String;Ljava/lang/String;)Z").
+    @JvmStatic
+    fun action_sheet_open(id: Long, owner: Long, title: String, buttonsJson: String): Boolean {
+        val activity = activityRef?.get() ?: return false
+        val buttons = parseButtonsJson(buttonsJson)
+        val actions = buttons.map { it["action"] ?: "dismiss" }
+        val nonCancel = buttons.withIndex().filter { it.value["style"] != "cancel" }
+        val cancel    = buttons.withIndex().firstOrNull { it.value["style"] == "cancel" }
+        val labels    = nonCancel.map { it.value["label"] ?: "" }.toTypedArray()
+        activity.runOnUiThread {
+            val builder = android.app.AlertDialog.Builder(activity)
+            if (title.isNotEmpty()) builder.setTitle(title)
+            builder.setItems(labels) { _, which -> completeAlert(id, actions[nonCancel[which].index]) }
+            cancel?.let { (i, btn) ->
+                builder.setNegativeButton(btn["label"]) { _, _ -> completeAlert(id, actions[i]) }
+            }
+            openAlert(id, owner, builder, actions)
+        }
+        return true
+    }
+
+    // Press button `index` (its place in the buttons mob sent, drawn or not)
+    // of alert `id`, for Mob.Test.answer_alert/2. Cached by mob_nif.zig as
+    // ("alert_answer", "(JI)V").
+    @JvmStatic
+    fun alert_answer(id: Long, index: Int) {
+        val activity = activityRef?.get() ?: return
+        activity.runOnUiThread {
+            val action = openAlerts[id]?.actions?.getOrNull(index) ?: return@runOnUiThread
+            completeAlert(id, action)
+        }
+    }
+
+    // Close alert `id` unanswered: the screen that showed it stopped. Cached
+    // by mob_nif.zig as ("alert_dismiss", "(J)V").
+    @JvmStatic
+    fun alert_dismiss(id: Long) {
+        val activity = activityRef?.get() ?: return
+        activity.runOnUiThread { completeAlert(id, null) }
+    }
+
     @JvmStatic
     fun toast_show(message: String, duration: String) {
         val activity = activityRef?.get() ?: return

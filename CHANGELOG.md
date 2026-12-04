@@ -11,6 +11,20 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 ## [Unreleased]
 
 ### Added
+- **Tests can see and answer alerts on Android (MOB-610).** `MobBridge.kt`
+  gains `alert_open`, `action_sheet_open`, `alert_answer` and `alert_dismiss`.
+  They keep each dialog under the id mob gives it, with the screen its answer
+  goes to, and every way one closes (a button, back, a tap outside, mob's
+  `Mob.Test.answer_alert/2`) goes through one completion that claims the id
+  first. So an alert is answered once, after it has closed, to the screen
+  that showed it (through the new `nativeDeliverAlertAnswer` in
+  `beam_jni.c`). `alert_show` and `action_sheet_show` stay for a mob from
+  before MOB-610. Generated apps now need mob 0.9.40 (`~> 0.9.40`), the
+  release that carries MOB-610: `beam_jni.c` links mob's
+  `mob_deliver_alert_answer`. Release mob first. Existing apps copy the
+  "Alerts answered by id" section of `MobBridge.kt` and
+  `nativeDeliverAlertAnswer` in `beam_jni.c` from a newly generated project;
+  without them, alerts still show, but tests can't see or answer them.
 - **A box's `accessibility_actions` reach TalkBack (MOB-608).** `MobBridge.kt`
   turns mob's `accessibility_actions` (`[{label, {pid, tag}}]`) into
   `CustomAccessibilityAction`s on the box's element (`boxAccessibilityActions`),

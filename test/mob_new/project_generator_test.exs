@@ -349,7 +349,8 @@ defmodule MobNew.ProjectGeneratorTest do
       # call (MOB-379); mob_dev 0.7.12 turns mob.exs's url_schemes into the
       # native URL registrations. 0.9.8 already required the notification
       # envelope (MOB-316) and the private dist cookie (MOB-49).
-      assert content =~ ~s({:mob,     "~> 0.9.33"})
+      # 0.9.40 exports mob_deliver_alert_answer, which beam_jni.c calls (MOB-610).
+      assert content =~ ~s({:mob,     "~> 0.9.40"})
       assert content =~ ~s({:mob_dev, "~> 0.7.32", only: :dev, runtime: false})
       assert content =~ ~s({:mob_mishka, "~> 0.2"})
     end

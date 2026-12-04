@@ -10,6 +10,17 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+### Added
+- **Generated apps are ready for Insider runtime observation.** Dev builds
+  set `config :insider, :environment, :development` (native: a dev-only line
+  in `config/config.exs`; `--liveview`: `config/dev.exs`), since Insider
+  trusts only the node's own environment and Mix doesn't run on a device.
+  The generated AGENTS.md gains an "Insider (runtime observation)" section:
+  install `insider_lab`, `mix mob.insider` for the node and commands, the
+  start / mark / act / digest / stop loop, and that physical iPhones aren't
+  supported (their node isn't on loopback). Dev and test only; release builds
+  are denied by Insider itself. No `:insider` dependency is added.
+
 ## [0.6.26] - 2026-12-03
 
 ### Changed

@@ -393,6 +393,28 @@ defmodule MobNew.ProjectGeneratorTest do
       refute agents =~ "Phoenix"
     end
 
+    test "AGENTS.md briefs agents on Insider runtime observation", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      agents = File.read!(Path.join(dir, "AGENTS.md"))
+
+      assert agents =~ "## Insider (runtime observation)"
+      assert agents =~ "mix escript.install hex insider_lab"
+      assert agents =~ "`mix mob.insider`"
+      assert agents =~ "`mix mob.connect`"
+      assert agents =~ "`digest --since-mark`"
+      assert agents =~ "Dev and test only"
+      assert agents =~ "insider-lab live report"
+      assert agents =~ "Physical iPhones aren't supported"
+    end
+
+    test "config.exs marks dev builds as development for Insider", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, "config/config.exs"))
+
+      assert content =~
+               "\nif config_env() == :dev, do: config(:insider, :environment, :development)\n"
+    end
+
     test "CLAUDE.md is the one-line pointer to AGENTS.md", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
 
@@ -3092,6 +3114,20 @@ defmodule MobNew.ProjectGeneratorTest do
     end
 
     @tag :integration
+    test "dev.exs (only) marks the build as development for Insider", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
+
+      assert File.read!(Path.join(dir, "config/dev.exs")) =~
+               "\nconfig :insider, :environment, :development\n"
+
+      for env <- ~w(config prod runtime test) do
+        refute File.read!(Path.join(dir, "config/#{env}.exs")) =~ "config :insider"
+      end
+
+      assert File.read!(Path.join(dir, "AGENTS.md")) =~ "## Insider (runtime observation)"
+    end
+
+    @tag :integration
     test "config ports are 4200 (host endpoint must match on-device mob_app.ex)",
          %{tmp: tmp} do
       # phx.new defaults dev=4000, test=4002, runtime PORT=4000 — but Mob's
@@ -3447,7 +3483,7 @@ defmodule MobNew.ProjectGeneratorTest do
     defp public_key_from_config(dir) do
       dir
       |> Path.join("config/config.exs")
-      |> Config.Reader.read!()
+      |> Config.Reader.read!(env: :dev)
       |> get_in([:mob_deliver, :trusted_publish_key])
     end
 
@@ -3499,7 +3535,7 @@ defmodule MobNew.ProjectGeneratorTest do
 
     test "config/config.exs configures the client for this app", %{tmp_dir: tmp} do
       {:ok, dir} = ProjectGenerator.generate("deliver_app", tmp, deliver: true)
-      config = Config.Reader.read!(Path.join(dir, "config/config.exs"))[:mob_deliver]
+      config = Config.Reader.read!(Path.join(dir, "config/config.exs"), env: :dev)[:mob_deliver]
 
       assert config[:app] == "com.example.deliver_app"
       assert config[:channel] == :production

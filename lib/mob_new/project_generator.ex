@@ -859,6 +859,7 @@ defmodule MobNew.ProjectGenerator do
     #    migration, three LiveViews, and patch router + application.ex + configs.
     inject_ecto_sqlite3_dep(project_dir)
     patch_config_for_ecto(project_dir, app_name, module_name)
+    patch_dev_config_for_insider(project_dir)
     generate_notes_app(project_dir, app_name, module_name)
 
     # 10. (Phase 2 iter 13b) LiveView's ios/build.sh used to be overwritten
@@ -1112,6 +1113,29 @@ defmodule MobNew.ProjectGenerator do
 
         File.write!(dev_exs, content <> repo_config)
         Mix.shell().info([:green, "* patch ", :reset, dev_exs, " (added Repo dev config)"])
+      end
+    end
+  end
+
+  # Insider (runtime observation for coding agents) trusts only the node's own
+  # environment, and Mix doesn't run on a device, so the dev build says so.
+  # dev.exs is only imported for dev builds, which keeps it out of releases.
+  defp patch_dev_config_for_insider(project_dir) do
+    dev_exs = Path.join([project_dir, "config", "dev.exs"])
+
+    if File.exists?(dev_exs) do
+      content = File.read!(dev_exs)
+
+      unless String.contains?(content, "config :insider") do
+        insider_config = """
+
+        # Insider (runtime observation for coding agents, see AGENTS.md) trusts only
+        # the node's own environment, and Mix doesn't run on a device.
+        config :insider, :environment, :development
+        """
+
+        File.write!(dev_exs, content <> insider_config)
+        Mix.shell().info([:green, "* patch ", :reset, dev_exs, " (added Insider dev config)"])
       end
     end
   end

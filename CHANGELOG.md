@@ -32,6 +32,19 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   `system_bars` `LaunchedEffect` in `setContent`, the `NavScreen` modifier and
   `rootBarBackground` from a newly generated project.
 
+### Fixed
+- **Apps without exqlite build for Android (MOB-609).** `build.zig` takes
+  `-Dexqlite_src` as an optional option and builds no `libsqlite3_nif.so`
+  without it; mob_dev passes it only when exqlite is a dependency (needs
+  mob_dev with MOB-609). `CMakeLists.txt` builds `sqlite3_nif` only when
+  `build.zig` didn't run and `deps/` has exqlite's sources. Existing apps
+  without exqlite copy both changes: in `build.zig`,
+  `const exqlite_src = b.option([]const u8, "exqlite_src", "...") orelse "";`
+  plus `if (exqlite_src.len == 0) return;` before the exqlite / SQLite NIF
+  block; in `CMakeLists.txt`, gate the `sqlite3_nif` block on
+  `NOT EXISTS "${ZIG_LIB_SO}" AND EXISTS "${MOB_DEPS_DIR}/exqlite/c_src/sqlite3_nif.c"`.
+  Apps with exqlite need no change.
+
 ## [0.6.26] - 2026-12-03
 
 ### Changed

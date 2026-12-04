@@ -32,13 +32,15 @@ defmodule MobNew.Templates.AndroidAlertAnswerTest do
   test "the alert methods are static with mob_nif.zig's signatures", %{bridge: src} do
     src = squish(src)
 
-    # (JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    # (JJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z
     assert src =~
-             "@JvmStatic fun alert_open(id: Long, title: String, message: String, buttonsJson: String) {"
+             "@JvmStatic fun alert_open(id: Long, owner: Long, title: String, message: String, " <>
+               "buttonsJson: String): Boolean {"
 
-    # (JLjava/lang/String;Ljava/lang/String;)V
+    # (JJLjava/lang/String;Ljava/lang/String;)Z
     assert src =~
-             "@JvmStatic fun action_sheet_open(id: Long, title: String, buttonsJson: String) {"
+             "@JvmStatic fun action_sheet_open(id: Long, owner: Long, title: String, " <>
+               "buttonsJson: String): Boolean {"
 
     # (JI)V and (J)V
     assert src =~ "@JvmStatic fun alert_answer(id: Long, index: Int) {"
@@ -61,8 +63,10 @@ defmodule MobNew.Templates.AndroidAlertAnswerTest do
              ~s|builder.setNegativeButton(btn["label"]) { _, _ -> completeAlert(id, actions[i]) }|
 
     for shown <- [alert, sheet] do
-      assert shown =~ "openAlert(id, builder, actions)"
+      assert shown =~ "openAlert(id, owner, builder, actions)"
       refute shown =~ "nativeDeliverAlertAction"
+      # Nothing to show it in: false, so mob keeps no record of it.
+      assert shown =~ "val activity = activityRef?.get() ?: return false"
     end
 
     # Back or a tap outside closes it without a button.
@@ -73,20 +77,23 @@ defmodule MobNew.Templates.AndroidAlertAnswerTest do
     assert body(src, "fun alert_dismiss(") =~ "completeAlert(id, null)"
   end
 
-  test "the completion claims the alert, closes it, then answers", %{bridge: src} do
+  test "the completion claims the alert, closes it, then answers its screen", %{bridge: src} do
     assert body(src, "private fun completeAlert(") =~
              "val open = openAlerts.remove(id) ?: return " <>
                "if (open.dialog.isShowing) open.dialog.dismiss() " <>
-               "if (action != null) nativeDeliverAlertAnswer(id, action)"
+               "nativeDeliverAlertAnswer(open.owner, id, action)"
   end
 
-  test "beam_jni.c hands the answer and its id to mob", %{bridge: src, jni: jni} do
+  test "beam_jni.c hands the answer, its id and its screen to mob", %{bridge: src, jni: jni} do
     assert squish(src) =~
-             "@JvmStatic external fun nativeDeliverAlertAnswer(id: Long, action: String)"
+             "@JvmStatic external fun nativeDeliverAlertAnswer(owner: Long, id: Long, action: String?)"
 
     assert squish(jni) =~
-             "MobBridge_nativeDeliverAlertAnswer(JNIEnv* env, jclass cls, jlong id, jstring action) {"
+             "MobBridge_nativeDeliverAlertAnswer(JNIEnv* env, jclass cls, jlong owner, jlong id, " <>
+               "jstring action) {"
 
-    assert jni =~ "mob_deliver_alert_answer(id, ca);"
+    # A null action (closed unanswered) must not reach GetStringUTFChars.
+    assert jni =~ "const char* ca = action ? (*env)->GetStringUTFChars(env, action, NULL) : NULL;"
+    assert jni =~ "mob_deliver_alert_answer(owner, id, ca);"
   end
 end

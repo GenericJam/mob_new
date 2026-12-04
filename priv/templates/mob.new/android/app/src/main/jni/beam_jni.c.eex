@@ -407,17 +407,18 @@ Java_<%= jni_package %>_MobBridge_nativeDeliverAlertAction(JNIEnv* env, jclass c
     (*env)->ReleaseStringUTFChars(env, action, ca);
 }
 
-// MOB-610: an alert shown with alert_open / action_sheet_open completed.
-// mob_deliver_alert_answer is exported by mob_nif.zig; declared here in case
-// the installed mob_beam.h predates it.
-extern void mob_deliver_alert_answer(jlong id, const char *action);
+// MOB-610: an alert shown with alert_open / action_sheet_open completed. A
+// null action means it closed unanswered. mob_deliver_alert_answer is
+// exported by mob_nif.zig; declared here in case the installed mob_beam.h
+// predates it.
+extern void mob_deliver_alert_answer(jlong owner, jlong id, const char *action);
 
 JNIEXPORT void JNICALL
 Java_<%= jni_package %>_MobBridge_nativeDeliverAlertAnswer(JNIEnv* env, jclass cls,
-    jlong id, jstring action) {
-    const char* ca = (*env)->GetStringUTFChars(env, action, NULL);
-    mob_deliver_alert_answer(id, ca);
-    (*env)->ReleaseStringUTFChars(env, action, ca);
+    jlong owner, jlong id, jstring action) {
+    const char* ca = action ? (*env)->GetStringUTFChars(env, action, NULL) : NULL;
+    mob_deliver_alert_answer(owner, id, ca);
+    if (ca) (*env)->ReleaseStringUTFChars(env, action, ca);
 }
 
 JNIEXPORT void JNICALL

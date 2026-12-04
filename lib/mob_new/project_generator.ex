@@ -859,7 +859,6 @@ defmodule MobNew.ProjectGenerator do
     #    migration, three LiveViews, and patch router + application.ex + configs.
     inject_ecto_sqlite3_dep(project_dir)
     patch_config_for_ecto(project_dir, app_name, module_name)
-    patch_dev_config_for_insider(project_dir)
     generate_notes_app(project_dir, app_name, module_name)
 
     # 10. (Phase 2 iter 13b) LiveView's ios/build.sh used to be overwritten
@@ -1113,31 +1112,6 @@ defmodule MobNew.ProjectGenerator do
 
         File.write!(dev_exs, content <> repo_config)
         Mix.shell().info([:green, "* patch ", :reset, dev_exs, " (added Repo dev config)"])
-      end
-    end
-  end
-
-  # Insider (runtime observation for coding agents) trusts only the node's own
-  # environment, and Mix doesn't run on a device, so the dev build says so.
-  # `mix mob.release` also runs in MIX_ENV=dev (mob_dev is `only: :dev`) and so
-  # imports dev.exs; mob_dev 0.7.37+ forces `:insider` to production when it
-  # bakes a release's config, which is why the generated app floors mob_dev there.
-  defp patch_dev_config_for_insider(project_dir) do
-    dev_exs = Path.join([project_dir, "config", "dev.exs"])
-
-    if File.exists?(dev_exs) do
-      content = File.read!(dev_exs)
-
-      unless String.contains?(content, "config :insider") do
-        insider_config = """
-
-        # Insider (runtime observation for coding agents, see AGENTS.md) trusts only
-        # the node's own environment, and Mix doesn't run on a device.
-        config :insider, :environment, :development
-        """
-
-        File.write!(dev_exs, content <> insider_config)
-        Mix.shell().info([:green, "* patch ", :reset, dev_exs, " (added Insider dev config)"])
       end
     end
   end
@@ -1456,10 +1430,9 @@ defmodule MobNew.ProjectGenerator do
       #
       # `~>` still allows the whole 0.9.x line above the floor.
       mob_dep = ~s({:mob,     "~> 0.9.33"})
-      # mob_dev 0.7.37 forces Insider's environment to production when it
-      # bakes a `mix mob.release` build's config; `mix mob.release` runs in
-      # MIX_ENV=dev, so an older one ships the dev-only
-      # `config :insider, :environment, :development` in releases.
+      # mob_dev 0.7.37 marks dev builds as development for Insider and
+      # forces `mix mob.release` builds to production, so the generated app
+      # needs no `:insider` dependency or config (AGENTS.md's Insider section).
       # mob_dev 0.7.32 makes the MobLaunchIcon image the template's
       # UILaunchScreen names; an older one leaves the launch screen blank.
       # mob_dev 0.7.31 requires exactly the Zig 0.17.0 the generated

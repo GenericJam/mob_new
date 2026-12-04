@@ -7,13 +7,7 @@ config :<%= app_name %>, ecto_repos: [<%= module_name %>.Repo]
 
 # Wire the Repo into Mob.ScreenState so screens using `vsn:` get automatic
 # state persistence. Remove this line to disable screen state persistence.
-config :mob, :repo, <%= module_name %>.Repo
-
-# Insider (runtime observation for coding agents, see AGENTS.md) trusts only the
-# node's own environment, and Mix doesn't run on a device, so dev builds say so.
-# `mix mob.release` also builds with config_env() == :dev; mob_dev forces
-# Insider's environment to production there, so Insider refuses release builds.
-if config_env() == :dev, do: config(:insider, :environment, :development)<%= if deliver do %>
+config :mob, :repo, <%= module_name %>.Repo<%= if deliver do %>
 
 # mob_deliver: signed OTA updates + just-in-time screens (sources in mobile/).
 config :mob_deliver,

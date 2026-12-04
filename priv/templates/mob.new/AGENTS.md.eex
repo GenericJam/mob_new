@@ -67,10 +67,12 @@ troubleshoot and to check that a change behaves as intended.
   runs `insider-lab live <operation>` against the app's node.
 - Loop: `start`, `mark`, act (tap through the app, call code),
   `digest --since-mark`, `stop`. Read the digest before guessing.
-- Dev builds only: builds deployed with `mix mob.deploy` can be observed;
-  `mix mob.release` builds force Insider's environment to production, so
-  Insider refuses them. Dev builds disclose rich data and assume no real
-  personal data; otherwise set `config :insider, :live_disclosure, :strict`.
+- The app needs no dependency or config: mob_dev marks dev builds as
+  development and release builds as production. Dev builds only: builds
+  deployed with `mix mob.deploy` can be observed; `mix mob.release` builds are
+  refused. Dev builds disclose rich data and assume no real personal data;
+  otherwise add `{:insider, "~> 0.1", only: :dev}` (so Mix knows the app) and
+  set `config :insider, :live_disclosure, :strict`.
 - Report Insider bugs with `insider-lab live report`.
 <%= if liveview do %>
 ---

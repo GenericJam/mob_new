@@ -350,9 +350,8 @@ defmodule MobNew.ProjectGeneratorTest do
       # native URL registrations. 0.9.8 already required the notification
       # envelope (MOB-316) and the private dist cookie (MOB-49).
       assert content =~ ~s({:mob,     "~> 0.9.33"})
-      # mob_dev 0.7.37 forces Insider's environment to production in release
-      # builds; without it a release would carry the dev-only
-      # `config :insider, :environment, :development`.
+      # mob_dev 0.7.37 marks dev builds as development for Insider and forces
+      # release builds to production; the app itself carries no Insider config.
       assert content =~ ~s({:mob_dev, "~> 0.7.37", only: :dev, runtime: false})
       assert content =~ ~s({:mob_mishka, "~> 0.2"})
     end
@@ -405,20 +404,19 @@ defmodule MobNew.ProjectGeneratorTest do
       assert agents =~ "`mix mob.insider`"
       assert agents =~ "`mix mob.connect --no-iex`"
       assert agents =~ "`digest --since-mark`"
+      assert agents =~ "The app needs no dependency or config"
       assert agents =~ "Dev builds only"
-      assert agents =~ "`mix mob.release` builds force Insider's environment to production"
+      assert agents =~ "`mix mob.release` builds are\n  refused"
+      refute agents =~ ":environment"
       refute agents =~ "Dev and test"
       refute agents =~ "messages, errors, timings"
       assert agents =~ "insider-lab live report"
       assert agents =~ "Physical iPhones aren't supported"
     end
 
-    test "config.exs marks dev builds as development for Insider", %{tmp: tmp} do
+    test "config.exs carries no Insider config (mob_dev marks the build)", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "config/config.exs"))
-
-      assert content =~
-               "\nif config_env() == :dev, do: config(:insider, :environment, :development)\n"
+      refute File.read!(Path.join(dir, "config/config.exs")) =~ "insider"
     end
 
     test "CLAUDE.md is the one-line pointer to AGENTS.md", %{tmp: tmp} do
@@ -3120,14 +3118,11 @@ defmodule MobNew.ProjectGeneratorTest do
     end
 
     @tag :integration
-    test "dev.exs (only) marks the build as development for Insider", %{tmp: tmp} do
+    test "no config file carries Insider config (mob_dev marks the build)", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
 
-      assert File.read!(Path.join(dir, "config/dev.exs")) =~
-               "\nconfig :insider, :environment, :development\n"
-
-      for env <- ~w(config prod runtime test) do
-        refute File.read!(Path.join(dir, "config/#{env}.exs")) =~ "config :insider"
+      for env <- ~w(config dev prod runtime test) do
+        refute File.read!(Path.join(dir, "config/#{env}.exs")) =~ "insider"
       end
 
       assert File.read!(Path.join(dir, "AGENTS.md")) =~ "## Insider (runtime observation)"
@@ -3489,7 +3484,7 @@ defmodule MobNew.ProjectGeneratorTest do
     defp public_key_from_config(dir) do
       dir
       |> Path.join("config/config.exs")
-      |> Config.Reader.read!(env: :dev)
+      |> Config.Reader.read!()
       |> get_in([:mob_deliver, :trusted_publish_key])
     end
 
@@ -3541,7 +3536,7 @@ defmodule MobNew.ProjectGeneratorTest do
 
     test "config/config.exs configures the client for this app", %{tmp_dir: tmp} do
       {:ok, dir} = ProjectGenerator.generate("deliver_app", tmp, deliver: true)
-      config = Config.Reader.read!(Path.join(dir, "config/config.exs"), env: :dev)[:mob_deliver]
+      config = Config.Reader.read!(Path.join(dir, "config/config.exs"))[:mob_deliver]
 
       assert config[:app] == "com.example.deliver_app"
       assert config[:channel] == :production

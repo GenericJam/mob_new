@@ -7602,7 +7602,7 @@ private fun longColorProp(props: Map<String, Any?>, key: String): Color? =
 
 /**
  * The colour MainActivity paints behind the status and navigation bars for a
- * screen's root (MOB-604): a square Scroll, Column or Row's opaque `background`, the
+ * screen's root (MOB-604): a Scroll's, or a square Column or Row's, opaque `background`, the
  * one iOS also draws under the status bar (SwiftUI's `.background(Color)`
  * reaches into the safe area). Null for any other root; the theme background
  * shows there instead. Mob.Renderer (`@bar_backed_roots`) picks the bars'
@@ -7610,7 +7610,8 @@ private fun longColorProp(props: Map<String, Any?>, key: String): Color? =
  */
 internal fun rootBarBackground(node: MobNode): Color? {
     if (node.type != "scroll" && node.type != "column" && node.type != "row") return null
-    if ((floatProp(node.props, "corner_radius") ?: 0f) > 0f) return null
+    // A Scroll ignores corner_radius, so its background always reaches the bars.
+    if (node.type != "scroll" && (floatProp(node.props, "corner_radius") ?: 0f) > 0f) return null
     return longColorProp(node.props, "background")?.takeIf { it.alpha == 1f }
 }
 

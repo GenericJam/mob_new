@@ -10,6 +10,17 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+## [0.6.26] - 2026-12-03
+
+### Changed
+- **The bundle ID prefix is documented (#140).** `mix help mob.new` and the
+  README now have a Bundle ID section: the default `com.example` prefix,
+  `MOB_BUNDLE_PREFIX=com.acme mix mob.new myapp` for your own, Apple's rules
+  (no `com.example.*`, no underscores), `ios_bundle_id` in `mob.exs` for an
+  existing project, and which generated files hold the ID. The README's
+  generated tree shows the real Kotlin path. Docs only; generated projects are
+  unchanged.
+
 ## [0.6.25] - 2026-12-02
 
 ### Fixed

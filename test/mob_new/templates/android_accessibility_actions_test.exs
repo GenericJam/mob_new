@@ -33,7 +33,9 @@ defmodule MobNew.Templates.AndroidAccessibilityActionsTest do
   test "a box with actions is one element that carries them", %{src: src} do
     # Without merging, the actions would sit on a container TalkBack walks
     # into rather than on the element it announces.
-    assert src =~ ~r/mergeDescendants = accessibilityLabel != null \|\| isButton \|\|\s+accessibilityActions.isNotEmpty\(\)/
+    assert src =~
+             ~r/mergeDescendants = accessibilityLabel != null \|\| isButton \|\|\s+accessibilityActions.isNotEmpty\(\)/
+
     assert src =~ "if (accessibilityActions.isNotEmpty()) customActions = accessibilityActions"
   end
 end

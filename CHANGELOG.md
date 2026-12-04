@@ -31,6 +31,19 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   tracks every mob `ios/*.h`, which it reads through the bridging header.
   (MOB-407)
 
+- **A screen with a `gpu_view` renders the rest of the window on Android
+  (MOB-559).** `Mob.UI.gpu_view` was a GLSurfaceView, which switches the
+  window to a translucent format and clears a hole in it for the GL layer.
+  Under Compose that clear also wiped whatever the window had drawn before
+  the view: a moto g power (Android 11) showed black except the GL rectangle
+  and the elements after it, a moto e (Android 10) only the GL rectangle,
+  and an API 29 emulator lost the elements above the view. `MobBridge.kt`
+  now draws the shader into a TextureView (`MobGpuTextureView`), composited
+  like any other view, on its own EGL thread paced by vsync that stops while
+  the view is hidden. Existing apps: copy `MobGpuTextureView`,
+  `MobGpuRenderThread`, `MobGpuRenderer` and the imports from a newly
+  generated `MobBridge.kt`; `mix mob.doctor` (mob_dev) flags the old one.
+
 ### Upgrading
 - **An app generated before this release** gets the iOS lines from mob_dev:
   its native build adds them to `ios/build.zig` and `ios/build_device.zig`

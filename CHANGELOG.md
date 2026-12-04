@@ -10,6 +10,15 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+### Security
+- **Android release builds no longer run Erlang distribution.** Generated
+  `MainActivity.kt` sets `MOB_RELEASE=1` for a non-debuggable build before the
+  BEAM starts. `Mob.Dist` then starts no EPMD or distribution listener, which
+  any app on the phone could otherwise connect to. mob's Android launcher now
+  does the same for every app, so existing projects are covered by updating
+  mob. Regeneration isn't needed. The template line protects a release build
+  whose `deps/mob` predates that fix. (MOB-510)
+
 ## [0.6.27] - 2026-12-04
 
 ### Added

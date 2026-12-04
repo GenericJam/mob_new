@@ -29,14 +29,15 @@
 //       -Dproject_jni_dir=$(pwd)/android/app/src/main/jni \
 //       -Dndk_sysroot=$NDK_SYSROOT \
 //       -Dapp_name=<%= app_name %> \
-//       -Dproject_root=$(pwd)
+//       -Dproject_root=$(pwd) \
+//       -Dexqlite_src=$(pwd)/deps/exqlite/c_src   # only when the app depends on exqlite
 //
 // Steps:
 //   `zig build c-objects`  — compile only, .o files in zig-out/<abi>/
 //   `zig build native-lib` — compile + link, lib<app>.so in jniLibs/<abi>/
 //
 // CMakeLists.txt sees the lib<app>.so already in jniLibs/ and skips
-// building its own add_library target (still does sqlite3_nif).
+// building its own targets, sqlite3_nif included.
 
 const std = @import("std");
 
@@ -50,7 +51,9 @@ pub fn build(b: *std.Build) void {
     const ndk_sysroot = required(b, "ndk_sysroot", "Path to NDK sysroot (toolchains/llvm/prebuilt/<host>/sysroot)");
     const app_name = required(b, "app_name", "Project's app_name (used as the library basename)");
     const project_root = required(b, "project_root", "Absolute project root (jniLibs install destination is computed from here)");
-    const exqlite_src = required(b, "exqlite_src", "Absolute path to deps/exqlite/c_src");
+    // exqlite's c_src, passed only when the app depends on exqlite (directly or
+    // through ecto_sqlite3). Without it no SQLite NIF is built (MOB-609).
+    const exqlite_src = b.option([]const u8, "exqlite_src", "Absolute path to exqlite's c_src; omit when the app doesn't depend on exqlite") orelse "";
 
     // Project NIF surface — same shape as the iOS templates. mob_dev's
     // `project_nif_zig_args/1` emits these `-D` flags when there are
@@ -388,6 +391,8 @@ pub fn build(b: *std.Build) void {
         .tflite_static = tflite_static,
         .tflite_lib = tflite_lib,
     });
+
+    if (exqlite_src.len == 0) return;
 
     // --- exqlite / SQLite NIF ─────────────────────────────────────────────
     // Compile sqlite3_nif.c + sqlite3.c (the SQLite amalgamation) and link

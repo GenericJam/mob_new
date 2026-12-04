@@ -807,15 +807,16 @@ private fun NavScreen(shown: ShownScreen) {
         // slider records the epoch it has seen against its value, so seeing
         // the new epoch with the old value made it ignore the incoming
         // screen's value once that screen reused its slot.
+        //
+        // A Scroll, Column or Row root's background also fills the bars'
+        // strips, as on iOS, so a dark screen gets dark bars (MOB-604).
+        val behindBars = rootBarBackground(node)
+        val rootModifier = if (behindBars != null) Modifier.fillMaxSize().background(behindBars) else Modifier.fillMaxSize()
         CompositionLocalProvider(
             MobBridge.LocalSlotEpoch provides shown.navKey,
             LocalRenderEpoch provides shown.epoch,
         ) {
-            // A Column or Row root's background also fills the bars' strips,
-            // as on iOS, so a dark screen gets dark bars (MOB-604).
-            val behindBars = rootBarBackground(node)
-            val root = if (behindBars != null) Modifier.fillMaxSize().background(behindBars) else Modifier.fillMaxSize()
-            RenderNode(node, modifier = root.safeDrawingPadding())
+            RenderNode(node, modifier = rootModifier.safeDrawingPadding())
         }
     }
     // Nothing rendered yet: show what the boot is doing, and why it stopped if

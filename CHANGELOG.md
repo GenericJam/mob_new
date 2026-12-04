@@ -11,22 +11,52 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 ## [Unreleased]
 
 ### Added
-- **Generated apps are ready for Insider runtime observation.** Dev builds
-  set `config :insider, :environment, :development` (native: a dev-only line
-  in `config/config.exs`; `--liveview`: `config/dev.exs`), since Insider
-  trusts only the node's own environment and Mix doesn't run on a device.
-  The generated AGENTS.md gains an "Insider (runtime observation)" section:
+- **Generated apps are ready for Insider runtime observation.** The
+  generated AGENTS.md gains an "Insider (runtime observation)" section:
   install `insider_lab`, `mix mob.insider` for the node and commands
   (Android: `mix mob.connect --no-iex` first), the start / mark / act /
   digest / stop loop, and that physical iPhones aren't supported (their node
-  isn't on loopback). Only dev builds deployed with `mix mob.deploy` can be
-  observed: `mix mob.release` builds force Insider's environment to
-  production, so Insider refuses them. No `:insider` dependency is added.
+  isn't on loopback). The app needs no `:insider` dependency or config:
+  mob_dev marks dev builds deployed with `mix mob.deploy` as development and
+  `mix mob.release` builds as production, which Insider refuses.
+- **A box's `accessibility_actions` reach TalkBack (MOB-608).** `MobBridge.kt`
+  turns mob's `accessibility_actions` (`[{label, {pid, tag}}]`) into
+  `CustomAccessibilityAction`s on the box's element (`boxAccessibilityActions`),
+  each sending `{:tap, tag}`, as VoiceOver's actions rotor does on iOS. A box
+  with actions is merged into one element, as one with a label already is.
+  Existing apps copy `boxAccessibilityActions` and the box's semantics block
+  from a newly generated project. Needs mob with MOB-608.
+- **Status and navigation bars follow the screen (MOB-604).** `MainActivity`
+  applies the root's `system_bars` prop (resolved by mob's renderer on every
+  frame) with `enableEdgeToEdge(SystemBarStyle…)`: light icons over a dark
+  screen, dark over a light one, whatever the phone's light/dark setting. A
+  square Scroll, Column or Row root's opaque `background` is also painted
+  behind the status and navigation bars (`rootBarBackground` in
+  `MobBridge.kt`), as iOS already draws it under the status bar, so a dark
+  camera screen no longer sits under a light strip. Release this together
+  with mob's renderer change (mob#287), which resolves `system_bars`:
+  without it, Android paints a dark root under the bars but keeps the
+  phone-mode icons. Existing apps copy `applySystemBars`, the
+  `system_bars` `LaunchedEffect` in `setContent`, the `NavScreen` modifier and
+  `rootBarBackground` from a newly generated project.
 
 ### Changed
-- **Generated apps require mob_dev `~> 0.7.37`.** `mix mob.release` runs in
-  MIX_ENV=dev, so it picks up the dev-only Insider setting; mob_dev 0.7.37 is
-  the first to force Insider's environment to production in release builds.
+- **Generated apps require mob_dev `~> 0.7.37`.** It is the first to mark dev
+  builds as development for Insider and to force release builds to
+  production.
+
+### Fixed
+- **Apps without exqlite build for Android (MOB-609).** `build.zig` takes
+  `-Dexqlite_src` as an optional option and builds no `libsqlite3_nif.so`
+  without it; mob_dev passes it only when exqlite is a dependency (needs
+  mob_dev with MOB-609). `CMakeLists.txt` builds `sqlite3_nif` only when
+  `build.zig` didn't run and `deps/` has exqlite's sources. Existing apps
+  without exqlite copy both changes: in `build.zig`,
+  `const exqlite_src = b.option([]const u8, "exqlite_src", "...") orelse "";`
+  plus `if (exqlite_src.len == 0) return;` before the exqlite / SQLite NIF
+  block; in `CMakeLists.txt`, gate the `sqlite3_nif` block on
+  `NOT EXISTS "${ZIG_LIB_SO}" AND EXISTS "${MOB_DEPS_DIR}/exqlite/c_src/sqlite3_nif.c"`.
+  Apps with exqlite need no change.
 
 ## [0.6.26] - 2026-12-03
 

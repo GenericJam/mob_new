@@ -11,7 +11,7 @@ defmodule MobNew.Templates.AndroidSystemBarsTest do
           )
 
   test "the roots painted behind the bars are the ones mob's renderer resolves against" do
-    # Mob.Renderer's @bar_backed_roots picks `system_bars` against a opaque Scroll
+    # Mob.Renderer's @bar_backed_roots picks `system_bars` against an opaque Scroll
     # root's, or a square opaque Column/Row root's, own background, because iOS draws that
     # colour under the status bar. If Android painted a different set, a
     # dark Scroll root would get light icons over the theme's light strip.

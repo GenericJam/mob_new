@@ -408,6 +408,13 @@ defmodule MobNew.ProjectGeneratorTest do
       assert agents =~ "Dev builds only"
       assert agents =~ "`mix mob.release` builds are\n  refused"
       refute agents =~ ":environment"
+      # Strict disclosure stays dev-only: the dependency is `only: :dev`.
+      assert agents =~ ~s({:insider, "~> 0.1", only: :dev})
+
+      assert agents =~
+               "`if config_env() == :dev, do: config(:insider, :live_disclosure, :strict)`"
+
+      refute agents =~ "set `config :insider, :live_disclosure, :strict`"
       refute agents =~ "Dev and test"
       refute agents =~ "messages, errors, timings"
       assert agents =~ "insider-lab live report"

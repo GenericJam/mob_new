@@ -71,8 +71,10 @@ troubleshoot and to check that a change behaves as intended.
   development and release builds as production. Dev builds only: builds
   deployed with `mix mob.deploy` can be observed; `mix mob.release` builds are
   refused. Dev builds disclose rich data and assume no real personal data;
-  otherwise add `{:insider, "~> 0.1", only: :dev}` (so Mix knows the app) and
-  set `config :insider, :live_disclosure, :strict`.
+  otherwise add `{:insider, "~> 0.1", only: :dev}` (so Mix knows the app) and,
+  in `config/config.exs`,
+  `if config_env() == :dev, do: config(:insider, :live_disclosure, :strict)`
+  (dev-only, or Mix warns in test and prod, where the dependency is absent).
 - Report Insider bugs with `insider-lab live report`.
 <%= if liveview do %>
 ---

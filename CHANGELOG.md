@@ -10,6 +10,8 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+## [0.6.27] - 2026-12-04
+
 ### Added
 - **Tests can see and answer alerts on Android (MOB-610).** `MobBridge.kt`
   gains `alert_open`, `action_sheet_open`, `alert_answer` and `alert_dismiss`.
@@ -38,8 +40,10 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   `CustomAccessibilityAction`s on the box's element (`boxAccessibilityActions`),
   each sending `{:tap, tag}`, as VoiceOver's actions rotor does on iOS. A box
   with actions is merged into one element, as one with a label already is.
-  Existing apps copy `boxAccessibilityActions` and the box's semantics block
-  from a newly generated project. Needs mob with MOB-608.
+  Existing apps copy `boxAccessibilityActions`, the box's semantics block and
+  the imports `androidx.compose.ui.semantics.CustomAccessibilityAction` and
+  `androidx.compose.ui.semantics.customActions` from a newly generated
+  project. Needs mob 0.9.40.
 - **Status and navigation bars follow the screen (MOB-604).** `MainActivity`
   applies the root's `system_bars` prop (resolved by mob's renderer on every
   frame) with `enableEdgeToEdge(SystemBarStyle…)`: light icons over a dark
@@ -51,8 +55,9 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   with mob's renderer change (mob#287), which resolves `system_bars`:
   without it, Android paints a dark root under the bars but keeps the
   phone-mode icons. Existing apps copy `applySystemBars`, the
-  `system_bars` `LaunchedEffect` in `setContent`, the `NavScreen` modifier and
-  `rootBarBackground` from a newly generated project.
+  `system_bars` `LaunchedEffect` in `setContent`, the `NavScreen` modifier,
+  `rootBarBackground` and the import `androidx.activity.SystemBarStyle` from
+  a newly generated project.
 
 ### Changed
 - **Generated apps require mob_dev `~> 0.7.37`.** It is the first to mark dev
@@ -61,15 +66,14 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 - **Generated `mob.exs` sets `orientations: :all`** instead of
   `ios_orientations: :all` (MOB-607). mob_dev applies `orientations` to both
   the iOS bundle and `android:screenOrientation` on `MainActivity`, so locking
-  an app to portrait or landscape is one setting for both platforms. Needs the
-  mob_dev release that adds `orientations`; an older mob_dev ignores the key
-  and the generated `Info.plist` (all four orientations) applies.
+  an app to portrait or landscape is one setting for both platforms. Needs
+  mob_dev 0.7.37 or later, which generated apps now require.
 
 ### Fixed
 - **Apps without exqlite build for Android (MOB-609).** `build.zig` takes
   `-Dexqlite_src` as an optional option and builds no `libsqlite3_nif.so`
   without it; mob_dev passes it only when exqlite is a dependency (needs
-  mob_dev with MOB-609). `CMakeLists.txt` builds `sqlite3_nif` only when
+  mob_dev 0.7.37). `CMakeLists.txt` builds `sqlite3_nif` only when
   `build.zig` didn't run and `deps/` has exqlite's sources. Existing apps
   without exqlite copy both changes: in `build.zig`,
   `const exqlite_src = b.option([]const u8, "exqlite_src", "...") orelse "";`

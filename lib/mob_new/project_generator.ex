@@ -1436,6 +1436,9 @@ defmodule MobNew.ProjectGenerator do
       # mob_dev 0.7.37 marks dev builds as development for Insider and
       # forces `mix mob.release` builds to production, so the generated app
       # needs no `:insider` dependency or config (AGENTS.md's Insider section).
+      # It also stamps `orientations` from mob.exs into both platforms, and
+      # passes `-Dexqlite_src` only to apps with exqlite, which the optional
+      # option in the Android build.zig relies on (MOB-609).
       # mob_dev 0.7.32 makes the MobLaunchIcon image the template's
       # UILaunchScreen names; an older one leaves the launch screen blank.
       # mob_dev 0.7.31 requires exactly the Zig 0.17.0 the generated

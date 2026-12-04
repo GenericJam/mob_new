@@ -18,6 +18,19 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   with actions is merged into one element, as one with a label already is.
   Existing apps copy `boxAccessibilityActions` and the box's semantics block
   from a newly generated project. Needs mob with MOB-608.
+- **Status and navigation bars follow the screen (MOB-604).** `MainActivity`
+  applies the root's `system_bars` prop (resolved by mob's renderer on every
+  frame) with `enableEdgeToEdge(SystemBarStyle…)`: light icons over a dark
+  screen, dark over a light one, whatever the phone's light/dark setting. A
+  square Scroll, Column or Row root's opaque `background` is also painted
+  behind the status and navigation bars (`rootBarBackground` in
+  `MobBridge.kt`), as iOS already draws it under the status bar, so a dark
+  camera screen no longer sits under a light strip. Release this together
+  with mob's renderer change (mob#287), which resolves `system_bars`:
+  without it, Android paints a dark root under the bars but keeps the
+  phone-mode icons. Existing apps copy `applySystemBars`, the
+  `system_bars` `LaunchedEffect` in `setContent`, the `NavScreen` modifier and
+  `rootBarBackground` from a newly generated project.
 
 ## [0.6.26] - 2026-12-03
 

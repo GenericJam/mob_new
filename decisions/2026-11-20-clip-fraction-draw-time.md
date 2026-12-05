@@ -48,10 +48,11 @@ carries the Android half.
   until they copy the helper (CHANGELOG "Upgrading").
 - Not cut: a `sheet`'s ModalBottomSheet container (only the content gets
   `nodeModifier`; when the content scrolls, the clip sits inside the scroll, so
-  f is of the content's height and the cut scrolls with it), an `anchored`
-  panel (drawn in a separate Popup window) and a `gpu_view`'s GLSurfaceView
-  (SurfaceFlinger composites it outside the Compose canvas; the clip only
-  limits the hole punched for it).
+  f is of the content's height and the cut scrolls with it) and an `anchored`
+  panel (drawn in a separate Popup window). A `gpu_view` was on this list while
+  it was a GLSurfaceView, composited outside the Compose canvas; since MOB-559
+  it is a TextureView drawn in the canvas like any other view, so the clip
+  applies to it.
 - On a `button`, the clipped frame is M3's 48dp minimum touch target, the same
   frame a `background` on a button paints, not the 40dp pill centred in it.
 - A `native_view` whose clip crosses 1 (set, or back to unclipped) moves

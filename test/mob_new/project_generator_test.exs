@@ -1391,13 +1391,22 @@ defmodule MobNew.ProjectGeneratorTest do
 
       # Composable + renderer classes for the GLES 3.0 surface.
       assert content =~ "private fun MobGpuView("
-      assert content =~ "private class MobGpuSurfaceView"
+      assert content =~ "private class MobGpuTextureView"
+      assert content =~ "private class MobGpuRenderThread"
       assert content =~ "private class MobGpuRenderer"
 
-      # GLES 3.0 + GLSurfaceView imports — the renderer can't compile without
-      # them, so if these drop out the template build breaks loudly.
+      # GLES 3.0 + EGL imports — the renderer can't compile without them, so
+      # if these drop out the template build breaks loudly.
       assert content =~ "import android.opengl.GLES30"
-      assert content =~ "import android.opengl.GLSurfaceView"
+      assert content =~ "import android.opengl.EGL14"
+
+      # MOB-559: the view is a TextureView, composited by HWUI like any other
+      # view. A SurfaceView (GLSurfaceView included) switches the window to a
+      # translucent format and punches a hole through it, which left the rest
+      # of the window black on a moto e (Android 10).
+      assert content =~ ") : TextureView(context), TextureView.SurfaceTextureListener {"
+      refute content =~ "GLSurfaceView("
+      refute content =~ "import android.opengl.GLSurfaceView"
 
       # Composable dispatch picks up the "gpu_view" node type.
       assert content =~ ~s|"gpu_view"       -> MobGpuView(node, m)|

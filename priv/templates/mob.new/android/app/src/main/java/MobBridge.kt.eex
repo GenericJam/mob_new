@@ -19,8 +19,13 @@ import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLExt
 import android.opengl.GLES30
-import android.opengl.GLSurfaceView
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
@@ -28,6 +33,7 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.TextureView
 import android.view.inputmethod.InputMethodManager
 import android.speech.tts.TextToSpeech
 import androidx.core.app.ActivityCompat
@@ -241,8 +247,6 @@ import android.view.HapticFeedbackConstants
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.opengles.GL10
 import org.json.JSONArray
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -6775,7 +6779,8 @@ private fun canvasTypeface(weight: String?): Typeface = when (weight) {
 
 // ── GpuView ──────────────────────────────────────────────────────────────
 //
-// Fragment-shader-driven GPU surface backed by GLSurfaceView + GLES 3.0.
+// Fragment-shader-driven GPU surface: a TextureView drawn with GLES 3.0
+// (see MobGpuTextureView for why not a GLSurfaceView).
 // Mirrors the iOS Mob.GpuView (MTKView + Metal) — same component API on
 // the BEAM side; the shader source is GLSL ES 3.0 instead of MSL.
 //
@@ -6815,14 +6820,14 @@ private fun MobGpuView(node: MobNode, modifier: Modifier) {
 
     // Surface the GL renderer's compile-error state to Compose so we can
     // overlay it on the failed view (parity with iOS MobGpuView). The
-    // renderer runs on the GLSurfaceView's GL thread; the callback bounces
+    // renderer runs on MobGpuRenderThread; the callback bounces
     // back to the main thread via mutableStateOf to keep Compose happy.
     val compileError = remember { mutableStateOf<String?>(null) }
 
     Box(modifier = sized) {
         AndroidView(
             factory = { ctx ->
-                MobGpuSurfaceView(ctx) { err ->
+                MobGpuTextureView(ctx) { err ->
                     ctx.mainExecutor.execute { compileError.value = err }
                 }.also { v ->
                     v.applyShader(shaderSrc)
@@ -7134,31 +7139,234 @@ private fun packGpuUniforms(raw: Any?): ByteArray {
     return sink.toByteArray()
 }
 
-private class MobGpuSurfaceView(
+// GpuView draws into a TextureView, not a GLSurfaceView (MOB-559). A
+// SurfaceView's frames sit on their own compositor layer beneath the
+// window, so it punches a hole through the window to show them: attaching
+// one switches the whole window to a translucent pixel format, and the view
+// draws a transparent CLEAR where it sits. Drawn through Compose's
+// AndroidView, that clear wiped everything the window had drawn before the
+// view, not just the view's rectangle: a moto g power (Android 11) showed
+// black except for the GL rectangle and the elements after it, a moto e
+// (Android 10) only the GL rectangle, and an API 29 emulator lost the
+// elements before it.
+// A TextureView's frames are composited by the view renderer like any other
+// view: the window stays opaque, nothing is cleared, and Compose can clip,
+// layer and animate it.
+//
+// TextureView has no GL thread of its own, so MobGpuRenderThread owns the
+// EGL context and draws on vsync while the view is shown.
+private class MobGpuTextureView(
     context: android.content.Context,
-    onCompileError: (String?) -> Unit = {}
-) : GLSurfaceView(context) {
-    private val renderer = MobGpuRenderer(onCompileError)
+    private val onCompileError: (String?) -> Unit = {}
+) : TextureView(context), TextureView.SurfaceTextureListener {
+    // Latest props, kept here so each render thread starts from them. Every
+    // thread gets its own renderer: its GL state belongs to that thread's
+    // context, and an old thread may still be finishing a frame when a
+    // re-attached view starts the next one.
+    private var source = ""
+    private var uniformBytes = ByteArray(0)
+    private var renderer: MobGpuRenderer? = null
+    private var thread: MobGpuRenderThread? = null
+    private var shown = false
 
     init {
-        setEGLContextClientVersion(3)
-        setRenderer(renderer)
-        renderMode = RENDERMODE_CONTINUOUSLY
+        surfaceTextureListener = this
     }
 
     fun applyShader(source: String) {
-        queueEvent { renderer.recompile(source) }
-        requestRender()
+        this.source = source
+        renderer?.source = source
     }
 
     fun applyUniforms(bytes: ByteArray) {
-        queueEvent { renderer.uniformBytes = bytes }
-        requestRender()
+        uniformBytes = bytes
+        renderer?.uniformBytes = bytes
+    }
+
+    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+        val r = MobGpuRenderer(onCompileError).also {
+            it.source = source
+            it.uniformBytes = uniformBytes
+        }
+        renderer = r
+        thread = MobGpuRenderThread(surface, width, height, r, onCompileError).also {
+            it.begin(shown)
+        }
+    }
+
+    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+        thread?.resize(width, height)
+    }
+
+    // Returning false hands the SurfaceTexture to the render thread, which
+    // releases it after tearing down the EGL surface drawing into it, so a
+    // frame still in flight never draws into a released SurfaceTexture.
+    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+        thread?.finish()
+        thread = null
+        renderer = null
+        return false
+    }
+
+    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+
+    // Called when this view, an ancestor, or the window changes visibility.
+    // A hidden view stops drawing, as a GLSurfaceView did when its surface
+    // went away.
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        shown = isVisible
+        thread?.setShown(isVisible)
     }
 }
 
-private class MobGpuRenderer(private val onCompileError: (String?) -> Unit) :
-    GLSurfaceView.Renderer {
+private class MobGpuRenderThread(
+    private val surfaceTexture: SurfaceTexture,
+    private var width: Int,
+    private var height: Int,
+    private val renderer: MobGpuRenderer,
+    private val onError: (String?) -> Unit
+) : HandlerThread("MobGpuView"), android.view.Choreographer.FrameCallback {
+    private lateinit var handler: Handler
+    private var display = EGL14.EGL_NO_DISPLAY
+    private var context = EGL14.EGL_NO_CONTEXT
+    private var eglSurface = EGL14.EGL_NO_SURFACE
+    private var shown = false
+    private var frameScheduled = false
+
+    fun begin(initiallyShown: Boolean) {
+        start()
+        handler = Handler(looper)
+        handler.post {
+            shown = initiallyShown
+            if (setUp()) scheduleFrame() else tearDown()
+        }
+    }
+
+    fun resize(w: Int, h: Int) {
+        handler.post {
+            width = w
+            height = h
+            if (eglSurface != EGL14.EGL_NO_SURFACE) renderer.onSurfaceChanged(w, h)
+        }
+    }
+
+    fun setShown(visible: Boolean) {
+        handler.post {
+            shown = visible
+            if (visible) scheduleFrame()
+        }
+    }
+
+    fun finish() {
+        handler.post {
+            tearDown()
+            surfaceTexture.release()
+            quit()
+        }
+    }
+
+    private fun setUp(): Boolean {
+        display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        val version = IntArray(2)
+        if (display == EGL14.EGL_NO_DISPLAY || !EGL14.eglInitialize(display, version, 0, version, 1)) {
+            display = EGL14.EGL_NO_DISPLAY
+            return fail("eglInitialize")
+        }
+        val attribs = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
+            EGL14.EGL_NONE
+        )
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val count = IntArray(1)
+        if (!EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, count, 0) || count[0] == 0) {
+            return fail("eglChooseConfig")
+        }
+        val config = configs[0]
+        context = EGL14.eglCreateContext(
+            display, config, EGL14.EGL_NO_CONTEXT,
+            intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0
+        )
+        if (context == EGL14.EGL_NO_CONTEXT) return fail("eglCreateContext")
+        eglSurface = EGL14.eglCreateWindowSurface(
+            display, config, surfaceTexture, intArrayOf(EGL14.EGL_NONE), 0
+        )
+        if (eglSurface == EGL14.EGL_NO_SURFACE) return fail("eglCreateWindowSurface")
+        if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) {
+            return fail("eglMakeCurrent")
+        }
+        renderer.onSurfaceCreated()
+        renderer.onSurfaceChanged(width, height)
+        // Clears an EGL error shown by an earlier attach; a compile error
+        // comes back from the first frame if the shader still fails.
+        onError(null)
+        return true
+    }
+
+    // An EGL failure is shown on the view the same way a shader compile
+    // error is, instead of leaving a silent black rectangle.
+    private fun fail(call: String): Boolean {
+        onError("$call failed: EGL error 0x${Integer.toHexString(EGL14.eglGetError())}")
+        return false
+    }
+
+    private fun scheduleFrame() {
+        if (frameScheduled || eglSurface == EGL14.EGL_NO_SURFACE) return
+        frameScheduled = true
+        android.view.Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    override fun doFrame(frameTimeNanos: Long) {
+        frameScheduled = false
+        if (!shown || eglSurface == EGL14.EGL_NO_SURFACE) return
+        renderer.onDrawFrame()
+        if (!EGL14.eglSwapBuffers(display, eglSurface)) {
+            val err = EGL14.eglGetError()
+            Log.w("MobGpuView", "eglSwapBuffers: EGL error 0x${Integer.toHexString(err)}")
+            // A lost context (power event, driver reset) is rebuilt on the
+            // same SurfaceTexture, as GLSurfaceView did. Any other failure
+            // means the consumer went away (view detached mid-frame, with
+            // finish() queued behind this frame): stop until shown again.
+            if (err == EGL14.EGL_CONTEXT_LOST) {
+                tearDown()
+                if (setUp()) scheduleFrame() else tearDown()
+            }
+            return
+        }
+        scheduleFrame()
+    }
+
+    private fun tearDown() {
+        if (frameScheduled) {
+            android.view.Choreographer.getInstance().removeFrameCallback(this)
+            frameScheduled = false
+        }
+        if (display == EGL14.EGL_NO_DISPLAY) return
+        EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+        if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, eglSurface)
+        if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+        EGL14.eglReleaseThread()
+        // Android reference-counts eglInitialize/eglTerminate per display,
+        // so this doesn't pull the display out from under the UI renderer.
+        EGL14.eglTerminate(display)
+        eglSurface = EGL14.EGL_NO_SURFACE
+        context = EGL14.EGL_NO_CONTEXT
+        display = EGL14.EGL_NO_DISPLAY
+    }
+}
+
+// Drawn on MobGpuRenderThread. `source` and `uniformBytes` are written from
+// the main thread by AndroidView's update block; onDrawFrame reads each once
+// into a local, so a write mid-frame can't mix two arrays. Everything else
+// belongs to the render thread.
+private class MobGpuRenderer(private val onCompileError: (String?) -> Unit) {
+    @Volatile
+    var source: String = ""
+
     @Volatile
     var uniformBytes: ByteArray = ByteArray(0)
 
@@ -7166,8 +7374,10 @@ private class MobGpuRenderer(private val onCompileError: (String?) -> Unit) :
     private var ubo = 0
     private var vbo = 0
     private var vao = 0
-    private var pendingSource: String? = null
-    private var currentHash: Int = 0
+    // The source `program` was built from (or failed to build from); null
+    // forces a compile, which a new EGL context needs since its programs
+    // don't carry over.
+    private var compiledSource: String? = null
     private var compileError: String? = null
     private var viewportW = 1
     private var viewportH = 1
@@ -7188,7 +7398,9 @@ private class MobGpuRenderer(private val onCompileError: (String?) -> Unit) :
         }
     """.trimIndent()
 
-    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+    fun onSurfaceCreated() {
+        program = 0
+        compiledSource = null
         // Full-screen quad as a triangle strip in NDC.
         val verts = floatArrayOf(
             -1f, -1f,
@@ -7213,15 +7425,16 @@ private class MobGpuRenderer(private val onCompileError: (String?) -> Unit) :
         val ubos = IntArray(1); GLES30.glGenBuffers(1, ubos, 0); ubo = ubos[0]
     }
 
-    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+    fun onSurfaceChanged(width: Int, height: Int) {
         viewportW = width; viewportH = height
         GLES30.glViewport(0, 0, width, height)
     }
 
-    override fun onDrawFrame(gl: GL10?) {
-        pendingSource?.let {
-            compileNow(it)
-            pendingSource = null
+    fun onDrawFrame() {
+        val src = source
+        if (src !== compiledSource) {
+            if (src != compiledSource) compileNow(src)
+            compiledSource = src
         }
 
         GLES30.glClearColor(0f, 0f, 0f, 1f)
@@ -7232,22 +7445,16 @@ private class MobGpuRenderer(private val onCompileError: (String?) -> Unit) :
         GLES30.glUseProgram(program)
 
         // Upload uniforms as UBO contents bound at binding point 0.
-        if (uniformBytes.isNotEmpty()) {
+        val uniforms = uniformBytes
+        if (uniforms.isNotEmpty()) {
             GLES30.glBindBuffer(GLES30.GL_UNIFORM_BUFFER, ubo)
-            val bb = ByteBuffer.wrap(uniformBytes)
-            GLES30.glBufferData(GLES30.GL_UNIFORM_BUFFER, uniformBytes.size, bb, GLES30.GL_DYNAMIC_DRAW)
+            val bb = ByteBuffer.wrap(uniforms)
+            GLES30.glBufferData(GLES30.GL_UNIFORM_BUFFER, uniforms.size, bb, GLES30.GL_DYNAMIC_DRAW)
             GLES30.glBindBufferBase(GLES30.GL_UNIFORM_BUFFER, 0, ubo)
         }
 
         GLES30.glBindVertexArray(vao)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
-    }
-
-    fun recompile(source: String) {
-        val hash = source.hashCode()
-        if (hash == currentHash && program != 0) return
-        currentHash = hash
-        pendingSource = source
     }
 
     private fun compileNow(source: String) {

@@ -7222,8 +7222,8 @@ private class MobGpuTextureView(
 
 private class MobGpuRenderThread(
     private val surfaceTexture: SurfaceTexture,
-    private val width: Int,
-    private val height: Int,
+    private var width: Int,
+    private var height: Int,
     private val renderer: MobGpuRenderer,
     private val onError: (String?) -> Unit
 ) : HandlerThread("MobGpuView"), android.view.Choreographer.FrameCallback {
@@ -7244,7 +7244,11 @@ private class MobGpuRenderThread(
     }
 
     fun resize(w: Int, h: Int) {
-        handler.post { if (eglSurface != EGL14.EGL_NO_SURFACE) renderer.onSurfaceChanged(w, h) }
+        handler.post {
+            width = w
+            height = h
+            if (eglSurface != EGL14.EGL_NO_SURFACE) renderer.onSurfaceChanged(w, h)
+        }
     }
 
     fun setShown(visible: Boolean) {
@@ -7321,9 +7325,16 @@ private class MobGpuRenderThread(
         if (!shown || eglSurface == EGL14.EGL_NO_SURFACE) return
         renderer.onDrawFrame()
         if (!EGL14.eglSwapBuffers(display, eglSurface)) {
-            // The consumer went away (view detached mid-frame, with finish()
-            // queued behind this frame). Stop until the view is shown again.
-            Log.w("MobGpuView", "eglSwapBuffers: EGL error 0x${Integer.toHexString(EGL14.eglGetError())}")
+            val err = EGL14.eglGetError()
+            Log.w("MobGpuView", "eglSwapBuffers: EGL error 0x${Integer.toHexString(err)}")
+            // A lost context (power event, driver reset) is rebuilt on the
+            // same SurfaceTexture, as GLSurfaceView did. Any other failure
+            // means the consumer went away (view detached mid-frame, with
+            // finish() queued behind this frame): stop until shown again.
+            if (err == EGL14.EGL_CONTEXT_LOST) {
+                tearDown()
+                if (setUp()) scheduleFrame() else tearDown()
+            }
             return
         }
         scheduleFrame()
@@ -7349,8 +7360,9 @@ private class MobGpuRenderThread(
 }
 
 // Drawn on MobGpuRenderThread. `source` and `uniformBytes` are written from
-// the main thread by AndroidView's update block and read once per frame;
-// everything else belongs to the render thread.
+// the main thread by AndroidView's update block; onDrawFrame reads each once
+// into a local, so a write mid-frame can't mix two arrays. Everything else
+// belongs to the render thread.
 private class MobGpuRenderer(private val onCompileError: (String?) -> Unit) {
     @Volatile
     var source: String = ""
@@ -7433,10 +7445,11 @@ private class MobGpuRenderer(private val onCompileError: (String?) -> Unit) {
         GLES30.glUseProgram(program)
 
         // Upload uniforms as UBO contents bound at binding point 0.
-        if (uniformBytes.isNotEmpty()) {
+        val uniforms = uniformBytes
+        if (uniforms.isNotEmpty()) {
             GLES30.glBindBuffer(GLES30.GL_UNIFORM_BUFFER, ubo)
-            val bb = ByteBuffer.wrap(uniformBytes)
-            GLES30.glBufferData(GLES30.GL_UNIFORM_BUFFER, uniformBytes.size, bb, GLES30.GL_DYNAMIC_DRAW)
+            val bb = ByteBuffer.wrap(uniforms)
+            GLES30.glBufferData(GLES30.GL_UNIFORM_BUFFER, uniforms.size, bb, GLES30.GL_DYNAMIC_DRAW)
             GLES30.glBindBufferBase(GLES30.GL_UNIFORM_BUFFER, 0, ubo)
         }
 

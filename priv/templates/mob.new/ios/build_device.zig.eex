@@ -126,6 +126,13 @@ pub fn build(b: *std.Build) void {
         while (swift_entries.next(glob_io) catch @panic("mob ios dir iterate failed")) |entry| {
             if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".swift")) {
                 swift_run.addFileArg(.{ .cwd_relative = b.fmt("{s}/ios/{s}", .{ mob_dir, entry.name }) });
+            } else if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".h")) {
+                // MOB-407: swiftc reads mob's headers through the bridging
+                // header, which no addFileArg tracks; a header change must
+                // rerun this step. (The frontend's dependency file isn't
+                // usable: with 3+ inputs the driver rejects
+                // -emit-dependencies-path.)
+                swift_run.addFileInput(.{ .cwd_relative = b.fmt("{s}/ios/{s}", .{ mob_dir, entry.name }) });
             }
         }
     }
@@ -549,6 +556,12 @@ fn addObjcObject(b: *std.Build, opts: ObjcObjectOptions) std.Build.LazyPath {
     }
 
     for (opts.extra_flags) |flag| run.addArg(flag);
+    // MOB-407: addFileArg tracks only the .m. clang's dependency file names
+    // every header the compile read (mob's ios/*.h, OTP's, MobApp-Swift.h,
+    // the SDK's), so zig recompiles when one changes instead of reusing an
+    // object built against the old header.
+    run.addArgs(&.{ "-MD", "-MF" });
+    _ = run.addDepFileOutputArg2(b.fmt("{s}.d", .{opts.name}), .{});
     run.addArg("-c");
     run.addFileArg(.{ .cwd_relative = opts.source });
     run.addArg("-o");

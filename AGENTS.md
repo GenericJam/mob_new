@@ -551,6 +551,18 @@ git config core.hooksPath .githooks
   `android_float_abi_test.exs` builds the template and checks the objects
   (MOB-522).
 
+- **Every iOS `xcrun` compile step must track the headers it reads.** zig's
+  Run step tracks only the files given through `addFileArg`, so a header-only
+  change reused a stale object (MOB-407: a property added to mob's
+  `MobNode.h`, a stale `MobNode.o`, an `unrecognized selector` crash).
+  `addObjcObject` passes clang `-MD -MF` through `addDepFileOutputArg2`; the
+  Swift step `addFileInput`s every mob `ios/*.h` (swiftc's driver rejects
+  `-Xfrontend -emit-dependencies-path` once it has three inputs). A new
+  `xcrun cc`/`swiftc` step must do the same. mob_dev's
+  `MobDev.NativeBuild.inject_ios_header_deps/1` adds these lines to apps
+  generated before them, matching this template's text, so change both
+  together. `ios_header_deps_test.exs` edits a header between builds.
+
 - **Kotlin imports: no comments or blank lines inside the import block.**
   The ktlint test runs `--format` first and then checks; `import-ordering`
   refuses to autocorrect when the import list carries a comment, so the

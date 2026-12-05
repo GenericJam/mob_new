@@ -7159,7 +7159,13 @@ private class MobGpuTextureView(
     context: android.content.Context,
     private val onCompileError: (String?) -> Unit = {}
 ) : TextureView(context), TextureView.SurfaceTextureListener {
-    private val renderer = MobGpuRenderer(onCompileError)
+    // Latest props, kept here so each render thread starts from them. Every
+    // thread gets its own renderer: its GL state belongs to that thread's
+    // context, and an old thread may still be finishing a frame when a
+    // re-attached view starts the next one.
+    private var source = ""
+    private var uniformBytes = ByteArray(0)
+    private var renderer: MobGpuRenderer? = null
     private var thread: MobGpuRenderThread? = null
     private var shown = false
 
@@ -7168,15 +7174,22 @@ private class MobGpuTextureView(
     }
 
     fun applyShader(source: String) {
-        renderer.source = source
+        this.source = source
+        renderer?.source = source
     }
 
     fun applyUniforms(bytes: ByteArray) {
-        renderer.uniformBytes = bytes
+        uniformBytes = bytes
+        renderer?.uniformBytes = bytes
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-        thread = MobGpuRenderThread(surface, width, height, renderer, onCompileError).also {
+        val r = MobGpuRenderer(onCompileError).also {
+            it.source = source
+            it.uniformBytes = uniformBytes
+        }
+        renderer = r
+        thread = MobGpuRenderThread(surface, width, height, r, onCompileError).also {
             it.begin(shown)
         }
     }
@@ -7186,12 +7199,12 @@ private class MobGpuTextureView(
     }
 
     // Returning false hands the SurfaceTexture to the render thread, which
-    // releases it after tearing down the EGL surface drawing into it. The
-    // main thread doesn't wait for that: the render thread can be blocked in
-    // eglSwapBuffers on a buffer only the UI thread's next frame frees.
+    // releases it after tearing down the EGL surface drawing into it, so a
+    // frame still in flight never draws into a released SurfaceTexture.
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
         thread?.finish()
         thread = null
+        renderer = null
         return false
     }
 
@@ -7284,6 +7297,9 @@ private class MobGpuRenderThread(
         }
         renderer.onSurfaceCreated()
         renderer.onSurfaceChanged(width, height)
+        // Clears an EGL error shown by an earlier attach; a compile error
+        // comes back from the first frame if the shader still fails.
+        onError(null)
         return true
     }
 

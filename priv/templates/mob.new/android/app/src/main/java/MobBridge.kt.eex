@@ -7401,6 +7401,9 @@ private class MobGpuRenderer(private val onCompileError: (String?) -> Unit) {
     fun onSurfaceCreated() {
         program = 0
         compiledSource = null
+        // A new context (first attach or after EGL_CONTEXT_LOST) clears the
+        // overlay in setUp(), so a shader that still fails must report again.
+        compileError = null
         // Full-screen quad as a triangle strip in NDC.
         val verts = floatArrayOf(
             -1f, -1f,

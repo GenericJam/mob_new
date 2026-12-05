@@ -8,16 +8,16 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
-## [Unreleased]
+## [0.6.28] - 2026-12-04
 
 ### Security
 - **Android release builds no longer run Erlang distribution.** Generated
   `MainActivity.kt` sets `MOB_RELEASE=1` for a non-debuggable build before the
   BEAM starts. `Mob.Dist` then starts no EPMD or distribution listener, which
-  any app on the phone could otherwise connect to. mob's Android launcher now
-  does the same for every app, so existing projects are covered by updating
-  mob. Regeneration isn't needed. The template line protects a release build
-  whose `deps/mob` predates that fix. (MOB-510)
+  any app on the phone could otherwise connect to. mob 0.9.41's Android
+  launcher does the same for every app, so existing projects are covered by
+  updating to mob 0.9.41. Regeneration isn't needed. The template line
+  protects a release build whose `deps/mob` predates that fix. (MOB-510)
 
 ### Fixed
 - **iOS: a header change in mob rebuilds the objects that include it.** The
@@ -42,10 +42,10 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   like any other view, on its own EGL thread paced by vsync that stops while
   the view is hidden. Existing apps: copy `MobGpuTextureView`,
   `MobGpuRenderThread`, `MobGpuRenderer` and the imports from a newly
-  generated `MobBridge.kt`; `mix mob.doctor` (mob_dev) flags the old one.
+  generated `MobBridge.kt`; `mix mob.doctor` (mob_dev 0.7.40) flags the old one.
 
 ### Upgrading
-- **An app generated before this release** gets the iOS lines from mob_dev:
+- **An app generated before this release** gets the iOS lines from mob_dev 0.7.40:
   its native build adds them to `ios/build.zig` and `ios/build_device.zig`
   (and says so) when they're missing. With an older mob_dev, copy them from a
   freshly generated app: the `.h` branch of the Swift step's mob `ios/` glob

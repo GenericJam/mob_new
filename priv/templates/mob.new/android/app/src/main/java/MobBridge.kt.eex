@@ -3055,8 +3055,41 @@ object MobBridge {
     // lives in the generated io.mob.plugin.MobNotifyHub. The channel id +
     // delivery thunks/receiver stay host-side (delivery is core/host-owned).
     /**
+     * [top, right, bottom, left] in dp: the system bars and the display cutout,
+     * never the on-screen keyboard (mob_new #155). The deprecated system-window
+     * getters on `rootWindowInsets` include the IME inset while the keyboard is
+     * up, so a screen that mounted with it open (or still closing) read ~300 dp
+     * of bottom inset instead of the gesture bar's ~24.
+     *
+     * API 30+ reads the window metrics, which already carry the new shape when
+     * `onConfigurationChanged` runs after a rotation. Before that,
+     * `stableInset*` is the same bars with no IME, maxed with the cutout.
+     */
+    @Suppress("DEPRECATION")
+    private fun systemSafeInsets(activity: Activity, density: Float): FloatArray {
+        val out = FloatArray(4)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val insets = activity.windowManager.currentWindowMetrics.windowInsets.getInsets(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+            )
+            out[0] = insets.top / density
+            out[1] = insets.right / density
+            out[2] = insets.bottom / density
+            out[3] = insets.left / density
+        } else {
+            val insets = activity.window.decorView.rootWindowInsets ?: return out
+            val cutout = insets.displayCutout
+            out[0] = maxOf(insets.stableInsetTop, cutout?.safeInsetTop ?: 0) / density
+            out[1] = maxOf(insets.stableInsetRight, cutout?.safeInsetRight ?: 0) / density
+            out[2] = maxOf(insets.stableInsetBottom, cutout?.safeInsetBottom ?: 0) / density
+            out[3] = maxOf(insets.stableInsetLeft, cutout?.safeInsetLeft ?: 0) / density
+        }
+        return out
+    }
+
+    /**
      * Called from nif_safe_area via JNI — returns [top, right, bottom, left] in dp.
-     * Reads the window's system bar insets on the UI thread.
+     * Reads the window's system bar and cutout insets (no keyboard) on the UI thread.
      */
     @JvmStatic
     fun getSafeArea(): FloatArray {
@@ -3065,13 +3098,8 @@ object MobBridge {
         val result = FloatArray(4)
         val latch = java.util.concurrent.CountDownLatch(1)
         activity.runOnUiThread {
-            val insets = activity.window.decorView.rootWindowInsets
-            if (insets != null) {
-                result[0] = insets.systemWindowInsetTop    / density
-                result[1] = insets.systemWindowInsetRight  / density
-                result[2] = insets.systemWindowInsetBottom / density
-                result[3] = insets.systemWindowInsetLeft   / density
-            }
+            val safe = systemSafeInsets(activity, density)
+            System.arraycopy(safe, 0, result, 0, 4)
             latch.countDown()
         }
         // Bounded. These run on a BEAM scheduler thread, and Android is
@@ -3130,14 +3158,11 @@ object MobBridge {
                 result[1] = heightPx / density
                 result[2] = density
 
-                val insets = decor.rootWindowInsets
-                if (insets != null) {
-                    val cutout = insets.displayCutout
-                    result[3] = maxOf(insets.systemWindowInsetTop, cutout?.safeInsetTop ?: 0) / density
-                    result[4] = maxOf(insets.systemWindowInsetBottom, cutout?.safeInsetBottom ?: 0) / density
-                    result[5] = maxOf(insets.systemWindowInsetLeft, cutout?.safeInsetLeft ?: 0) / density
-                    result[6] = maxOf(insets.systemWindowInsetRight, cutout?.safeInsetRight ?: 0) / density
-                }
+                val safe = systemSafeInsets(activity, density)
+                result[3] = safe[0]
+                result[4] = safe[2]
+                result[5] = safe[3]
+                result[6] = safe[1]
             }
             latch.countDown()
         }

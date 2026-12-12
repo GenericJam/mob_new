@@ -1110,17 +1110,34 @@ defmodule MobNew.ProjectGeneratorTest do
       assert content =~ "result[1] = heightPx / density"
       assert content =~ "result[2] = density"
 
-      assert content =~
-               "result[3] = maxOf(insets.systemWindowInsetTop, cutout?.safeInsetTop ?: 0) / density"
+      # Below API 30 the insets come from the shared helper, which keeps the
+      # keyboard out of them (mob_new #155).
+      assert content =~ "val safe = systemSafeInsets(activity, density)"
+      assert content =~ "result[3] = safe[0]"
+      assert content =~ "result[4] = safe[2]"
+      assert content =~ "result[5] = safe[3]"
+      assert content =~ "result[6] = safe[1]"
+    end
 
-      assert content =~
-               "result[4] = maxOf(insets.systemWindowInsetBottom, cutout?.safeInsetBottom ?: 0) / density"
+    test "MobBridge.kt reads safe-area insets without the on-screen keyboard", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
 
-      assert content =~
-               "result[5] = maxOf(insets.systemWindowInsetLeft, cutout?.safeInsetLeft ?: 0) / density"
+      content =
+        File.read!(Path.join(dir, "android/app/src/main/java/com/example/test_app/MobBridge.kt"))
 
-      assert content =~
-               "result[6] = maxOf(insets.systemWindowInsetRight, cutout?.safeInsetRight ?: 0) / density"
+      # `systemWindowInset*` includes the IME inset while the keyboard is shown,
+      # so no safe-area reader may use it; `stableInset*` and the systemBars /
+      # displayCutout window insets do not.
+      refute content =~ "systemWindowInset"
+
+      [_, helper] = String.split(content, "private fun systemSafeInsets(", parts: 2)
+      helper = helper |> String.split("@JvmStatic", parts: 2) |> hd()
+
+      assert helper =~ "currentWindowMetrics.windowInsets.getInsets("
+      assert helper =~ "WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()"
+      refute helper =~ "Type.ime()"
+      assert helper =~ "maxOf(insets.stableInsetBottom, cutout?.safeInsetBottom ?: 0) / density"
+      assert Lint.jvm_static_fun_owned_by_mob_bridge?(content, "getSafeArea")
     end
 
     test "MobBridge.kt does not declare Bluetooth external fns (plugin-provided)", %{tmp: tmp} do

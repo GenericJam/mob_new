@@ -62,6 +62,7 @@ import android.graphics.Path
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
+import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.animation.PathInterpolator
 import androidx.compose.animation.core.Easing
@@ -533,6 +534,28 @@ class MainActivity : ComponentActivity() {
             android.view.Surface.ROTATION_180 -> "portrait_upside_down"
             else -> "portrait"
         }
+        // The report also carries the size class, which makes every live screen
+        // re-read its safe_area (mob_new #155). API 30+ reads the window metrics,
+        // already in the new shape here. Before that MobBridge.systemSafeInsets
+        // reads rootWindowInsets, which still hold the old orientation's insets
+        // until the next traversal dispatches the new ones: reported now, the
+        // visible screen kept the previous orientation's cutout. So below API 30
+        // the report waits for that traversal's layout.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            notifyOrientation(orient)
+            return
+        }
+        val decor = window.decorView
+        decor.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                decor.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                notifyOrientation(orient)
+            }
+        })
+        decor.requestLayout()
+    }
+
+    private fun notifyOrientation(orient: String) {
         try {
             nativeNotifyOrientation(orient)
         } catch (_: Throwable) {

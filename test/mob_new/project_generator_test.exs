@@ -349,11 +349,12 @@ defmodule MobNew.ProjectGeneratorTest do
       # call (MOB-379); mob_dev 0.7.12 turns mob.exs's url_schemes into the
       # native URL registrations. 0.9.8 already required the notification
       # envelope (MOB-316) and the private dist cookie (MOB-49).
-      # 0.9.40 exports mob_deliver_alert_answer, which beam_jni.c calls (MOB-610).
-      assert content =~ ~s({:mob,     "~> 0.9.40"})
-      # mob_dev 0.7.37 marks dev builds as development for Insider and forces
-      # release builds to production; the app itself carries no Insider config.
-      assert content =~ ~s({:mob_dev, "~> 0.7.37", only: :dev, runtime: false})
+      # 0.9.42 re-reads Android insets after a rotation, which the template's
+      # MainActivity relies on (#155); 0.9.40 exports mob_deliver_alert_answer.
+      assert content =~ ~s({:mob,     "~> 0.9.42"})
+      # mob_dev 0.7.41 fixes `mix mob.install` on Windows (mob #306); 0.7.37
+      # marks dev builds as development for Insider.
+      assert content =~ ~s({:mob_dev, "~> 0.7.41", only: :dev, runtime: false})
       assert content =~ ~s({:mob_mishka, "~> 0.2"})
     end
 

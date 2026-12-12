@@ -8,7 +8,13 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
-## [Unreleased]
+## [0.6.29] - 2026-12-12
+
+### Changed
+- **New apps depend on mob `~> 0.9.42` and mob_dev `~> 0.7.41`** (were
+  0.9.40 and 0.7.37). mob 0.9.42 re-reads Android insets after a rotation,
+  which the new `MainActivity` relies on, and keeps a `:list`'s `:id`; mob_dev
+  0.7.41 fixes `mix mob.install` on Windows (GenericJam/mob#306).
 
 ### Fixed
 - **Android: `assigns.safe_area` no longer includes the on-screen keyboard.**
@@ -24,7 +30,7 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   the previous orientation's insets. Existing apps must copy `systemSafeInsets`
   and the two call sites from a new project, and the end of
   `MainActivity.onConfigurationChanged` with `notifyOrientation`. The other
-  half, re-reading the insets after a rotation, is in mob (next release). (#155)
+  half, re-reading the insets after a rotation, is in mob 0.9.42. (#155)
 - **Android: two lists with the same `:id` under different parents no longer
   share a scroll position.** The generated `MobBridge.kt` kept each lazy list's
   retained `LazyListState` in a process-wide map keyed by the list's `:id`, and

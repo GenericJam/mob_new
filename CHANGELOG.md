@@ -25,6 +25,19 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   and the two call sites from a new project, and the end of
   `MainActivity.onConfigurationChanged` with `notifyOrientation`. The other
   half, re-reading the insets after a rotation, is in mob (next release). (#155)
+- **Android: two lists with the same `:id` under different parents no longer
+  share a scroll position.** The generated `MobBridge.kt` kept each lazy list's
+  retained `LazyListState` in a process-wide map keyed by the list's `:id`, and
+  ids only need to be unique among siblings. Since mob 0.9.42 every `:list`
+  keeps its `:id`, so two `<List id={:items}>` on one screen scrolled together.
+  The state is now keyed by the id scoped to the list's place in the
+  composition. A list still keeps its scroll across re-renders and starts at
+  the top after navigation. The content of a `:tab_bar` node is now keyed on
+  the active tab, so a list in one tab no longer opens at another tab's scroll
+  position. Existing apps must copy `MobLazyListStateKey`,
+  `MobLazyListStateIdentity`, `lazyListStates`/`getOrCreateLazyListState`, the
+  start of `MobLazyList` and the `key(activeId)` in `MobTabBar` from a new
+  project.
 
 ## [0.6.28] - 2026-12-04
 

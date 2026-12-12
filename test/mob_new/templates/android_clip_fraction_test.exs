@@ -88,7 +88,11 @@ defmodule MobNew.Templates.AndroidClipFractionTest do
   test "a native view, which gets no nodeModifier, is clipped by a wrapper Box", %{
     source: source
   } do
-    native = source |> region(~s|"native_view"    -> {|, ~s|"canvas"|) |> code_only() |> squish()
+    native =
+      source
+      |> region("private fun MobNativeViewNode(", "// ── anchored")
+      |> code_only()
+      |> squish()
 
     assert native =~
              "val clip = mobFractionClip(node.props) if (clip == Modifier) " <>

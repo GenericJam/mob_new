@@ -1528,8 +1528,10 @@ defmodule MobNew.ProjectGeneratorTest do
 
       # Event handles carry a render generation, so persistent list state may
       # use a stable node id or the low-byte event slot, never the full handle.
-      assert content =~ "private val lazyListStates = mutableMapOf<Any, LazyListState>()"
-      assert content =~ "MobLazyListStateIdentity.keyFor(node, handle)"
+      assert content =~
+               "private val lazyListStates = mutableMapOf<MobLazyListStateKey, LazyListState>()"
+
+      assert content =~ "MobLazyListStateIdentity.keyFor(node, handle, currentCompositeKeyHash)"
 
       assert content =~
                "if (handle != null && handle >= 0) MobEventSlotIdentityKey(handle and 0xff) else null"

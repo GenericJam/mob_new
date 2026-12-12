@@ -25,6 +25,34 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   and the two call sites from a new project, and the end of
   `MainActivity.onConfigurationChanged` with `notifyOrientation`. The other
   half, re-reading the insets after a rotation, is in mob (next release). (#155)
+- **Android: two lists with the same `:id` under different parents no longer
+  share a scroll position.** The generated `MobBridge.kt` kept each lazy list's
+  retained `LazyListState` in a process-wide map keyed by the list's `:id`, and
+  ids only need to be unique among siblings. Since mob 0.9.42 every `:list`
+  keeps its `:id`, so two `<List id={:items}>` on one screen scrolled together.
+  The state is now keyed by the id scoped to the list's place in the
+  composition. A list still keeps its scroll across re-renders and starts at
+  the top after navigation. The content of a `:tab_bar` node is now keyed on
+  the active tab, so a list in one tab no longer opens at another tab's scroll
+  position. Switching tabs therefore discards the old tab's local state
+  (unsubmitted text, focus, a nested scroll position). Before, tabs that looked
+  alike leaked that state into each other. List positions are kept per tab
+  (decisions/2026-12-12-android-tab-bar-content-keyed-on-tab.md). Existing
+  apps must copy `MobLazyListStateKey`, `MobLazyListStateIdentity`,
+  `lazyListStates`/`getOrCreateLazyListState`, the start of `MobLazyList` and
+  the `key(activeId)` in `MobTabBar` from a new project.
+- **Android: `offset_x` / `offset_y` no longer drop a node's `weight` or reset
+  the state below it when toggled.** `RenderNode` wrapped a node in
+  `Box(Modifier.offset)` only when an offset was non-zero. Inside a Row or
+  Column that Box swallowed the parent's `weight`: a weighted node with an
+  offset took the whole row, and a weighted sibling got no space. Toggling an
+  offset also changed the composition's shape, so everything below lost its
+  remembered state and a lazy list's scroll jumped. The offset is now a
+  modifier at the head of the node's own chain. It still moves everything the
+  node draws and its hit area, and weight now applies, as on iOS. A
+  `native_view` keeps its offset wrapper. Existing apps must copy
+  `RenderNode`, `mobOffset`, `MobNativeViewNode` and the `native_view` branch
+  of `RenderNodeInner` from a new project.
 
 ## [0.6.28] - 2026-12-04
 

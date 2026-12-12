@@ -219,6 +219,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.currentCompositeKeyHash
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -392,10 +393,23 @@ internal object MobNodeIdentity {
 
 internal data class MobEventSlotIdentityKey(val slot: Int)
 
+/**
+ * Where a lazy list's retained state lives: the list's identity, scoped to its
+ * place in the composition. `scope` is the list's `currentCompositeKeyHash`,
+ * which folds in every keyed ancestor — and every container keys its children
+ * on `mobChildKeys`, so a parent's own id (or its position) is part of it.
+ * Ids only need to be unique among siblings, so two lists sharing an id under
+ * different parents get different keys and their own scroll positions; the
+ * id alone made them share one LazyListState.
+ */
+internal data class MobLazyListStateKey(val scope: Int, val identity: Any)
+
 internal object MobLazyListStateIdentity {
-    fun keyFor(node: MobNode, handle: Int?): Any? =
-        MobNodeIdentity.keyFor(node) ?:
+    fun keyFor(node: MobNode, handle: Int?, scope: Int): MobLazyListStateKey? {
+        val identity = MobNodeIdentity.keyFor(node) ?:
             if (handle != null && handle >= 0) MobEventSlotIdentityKey(handle and 0xff) else null
+        return identity?.let { MobLazyListStateKey(scope, it) }
+    }
 }
 
 object MobBridge {
@@ -480,11 +494,13 @@ object MobBridge {
 
     // Event handles include a changing render generation. Stable node identity
     // wins when present; otherwise MobLazyListStateIdentity retains only the
-    // stable low-byte event slot. Navigation still clears all retained state.
-    private val lazyListStates = mutableMapOf<Any, LazyListState>()
+    // stable low-byte event slot. Either is scoped to the list's place in the
+    // composition (MobLazyListStateKey). Navigation still clears all retained
+    // state.
+    private val lazyListStates = mutableMapOf<MobLazyListStateKey, LazyListState>()
 
-    fun getOrCreateLazyListState(identity: Any): LazyListState =
-        lazyListStates.getOrPut(identity) { LazyListState() }
+    internal fun getOrCreateLazyListState(key: MobLazyListStateKey): LazyListState =
+        lazyListStates.getOrPut(key) { LazyListState() }
 
     // ── Test harness: id-addressable scroll registry + in-process capture ──────
     //
@@ -4135,15 +4151,24 @@ object MobNativeViewRegistry {
 /** Renders a MobNode tree produced by Mob.Renderer. */
 @Composable
 fun RenderNode(node: MobNode, modifier: Modifier = Modifier) {
-    val ox = floatProp(node.props, "offset_x") ?: 0f
-    val oy = floatProp(node.props, "offset_y") ?: 0f
-    if (ox != 0f || oy != 0f) {
-        Box(modifier = Modifier.offset(x = ox.dp, y = oy.dp)) {
-            RenderNodeInner(node, modifier)
-        }
-    } else {
-        RenderNodeInner(node, modifier)
-    }
+    // One call whatever the offset. offset_x / offset_y used to wrap the node in
+    // a Box(Modifier.offset) only when non-zero, so toggling one changed the
+    // composition's shape: everything below lost its remembered state, and a
+    // lazy list's retained state (keyed by its place in the composition, see
+    // MobLazyListStateKey) switched to another entry, jumping its scroll.
+    //
+    // At the head of the chain, ahead of the clickable, the gesture detectors
+    // and nodeModifier, the offset translates everything the node draws and
+    // its hit area, as the Box did, and as iOS's `.offset` does. Unlike the
+    // Box it no longer swallows what the parent passes in: a `weight` from a
+    // Row or Column now applies to an offset node too, as on iOS.
+    RenderNodeInner(node, modifier.then(mobOffset(node.props)))
+}
+
+private fun mobOffset(props: Map<String, Any?>): Modifier {
+    val ox = floatProp(props, "offset_x") ?: 0f
+    val oy = floatProp(props, "offset_y") ?: 0f
+    return if (ox == 0f && oy == 0f) Modifier else Modifier.offset(x = ox.dp, y = oy.dp)
 }
 
 /**
@@ -5068,16 +5093,28 @@ private fun RenderNodeInner(node: MobNode, modifier: Modifier) {
         // propagateMinConstraints hands the parent's minimums on unchanged.
         // The two calls are different composition groups, so a clip crossing 1
         // remounts the native view, as on iOS (decisions/2026-11-20-clip-*).
+        //
+        // For the same reason the offset that RenderNode puts in `m` never
+        // reaches it either, so it goes on a wrapper of its own, as RenderNode
+        // used to do for every node. Toggling it remounts the native view, as
+        // it always has; a native view holds no list state.
         "native_view"    -> {
-            val clip = mobFractionClip(node.props)
-            if (clip == Modifier) MobNativeViewRegistry.render(node)
-            else Box(modifier = clip, propagateMinConstraints = true) { MobNativeViewRegistry.render(node) }
+            val offset = mobOffset(node.props)
+            if (offset == Modifier) MobNativeViewNode(node)
+            else Box(modifier = offset) { MobNativeViewNode(node) }
         }
         "canvas"         -> MobCanvas(node, m)
         "gpu_view"       -> MobGpuView(node, m)
         "sheet"          -> MobSheetSlot(node) { state -> MobSheet(node, state) }
         "anchored"       -> MobAnchored(node, m)
     }
+}
+
+@Composable
+private fun MobNativeViewNode(node: MobNode) {
+    val clip = mobFractionClip(node.props)
+    if (clip == Modifier) MobNativeViewRegistry.render(node)
+    else Box(modifier = clip, propagateMinConstraints = true) { MobNativeViewRegistry.render(node) }
 }
 
 // ── anchored ─────────────────────────────────────────────────────────────────
@@ -5107,9 +5144,9 @@ private fun RenderNodeInner(node: MobNode, modifier: Modifier) {
 //   panel_max_height  dp cap on the panel                    default screen - 2*edge
 //   focusable         let the panel take keyboard focus      default false
 //
-// NOT read: offset_x / offset_y. RenderNode wraps any node carrying those in a
-// Box(Modifier.offset), which would move the ANCHOR, not the panel — hence the
-// separate panel_offset_* names. Do not add them.
+// NOT read: offset_x / offset_y. RenderNode puts those in the node's own
+// modifier, which would move the ANCHOR, not the panel — hence the separate
+// panel_offset_* names. Do not add them.
 @Composable
 private fun MobAnchored(node: MobNode, modifier: Modifier) {
     val anchor = node.children.getOrNull(0)
@@ -7556,9 +7593,12 @@ private fun MobVideoPlayer(node: MobNode, modifier: Modifier) {
 @Composable
 private fun MobLazyList(node: MobNode, modifier: Modifier) {
     val handle    = intProp(node.props, "on_end_reached")
-    val stateIdentity = MobLazyListStateIdentity.keyFor(node, handle)
+    val stateKey = MobLazyListStateIdentity.keyFor(node, handle, currentCompositeKeyHash)
     // Persist by stable node/slot identity so render-generation changes do not
-    // reset scroll position or leak one LazyListState per frame.
+    // reset scroll position or leak one LazyListState per frame. The identity
+    // is scoped to this list's place in the composition (see
+    // MobLazyListStateKey): since mob #305 every :list keeps its :id, and two
+    // lists with the same id under different parents must not scroll together.
     // Keyed on the slot epoch as well as the identity.
     //
     // `setRootJson` clears `lazyListStates` on navigation, and says why: old
@@ -7569,8 +7609,8 @@ private fun MobLazyList(node: MobNode, modifier: Modifier) {
     // the clear becomes a no-op and a push to a structurally similar screen
     // opens it mid-scroll. An id-less list with no `on_end_reached` has a null
     // identity, so without the epoch it would retain across every navigation.
-    val listState = remember(stateIdentity, MobBridge.LocalSlotEpoch.current) {
-        if (stateIdentity != null) MobBridge.getOrCreateLazyListState(stateIdentity)
+    val listState = remember(stateKey, MobBridge.LocalSlotEpoch.current) {
+        if (stateKey != null) MobBridge.getOrCreateLazyListState(stateKey)
         else LazyListState()
     }
 
@@ -7625,7 +7665,13 @@ private fun MobTabBar(node: MobNode, modifier: Modifier) {
         }
     ) { innerPadding ->
         if (activeIdx < node.children.size) {
-            RenderNode(node.children[activeIdx], Modifier.padding(innerPadding))
+            // Keyed on the tab, so each tab's content is its own composition
+            // subtree: unkeyed, every tab rendered into the same slot and
+            // inherited the previous tab's remembered state, a list's scroll
+            // position among it.
+            key(activeId) {
+                RenderNode(node.children[activeIdx], Modifier.padding(innerPadding))
+            }
         }
     }
 }

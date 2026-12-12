@@ -18,9 +18,13 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   ~300 dp instead of the gesture bar's ~24 and kept it. It now reads the system
   bars and display cutout without the IME (`currentWindowMetrics` on API 30+,
   `stableInset*` before), and `screenInfo()` shares the helper below API 30.
-  Existing apps must copy `systemSafeInsets` and the two call sites from a new
-  project. The other half, re-reading the insets after a rotation, is in mob
-  (next release). (#155)
+  Below API 30 the generated `MainActivity` now reports a rotation to the BEAM
+  after the next layout, once the window holds the new orientation's insets:
+  reported straight from `onConfigurationChanged`, the visible screen re-read
+  the previous orientation's insets. Existing apps must copy `systemSafeInsets`
+  and the two call sites from a new project, and the end of
+  `MainActivity.onConfigurationChanged` with `notifyOrientation`. The other
+  half, re-reading the insets after a rotation, is in mob (next release). (#155)
 
 ## [0.6.28] - 2026-12-04
 

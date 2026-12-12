@@ -4151,15 +4151,24 @@ object MobNativeViewRegistry {
 /** Renders a MobNode tree produced by Mob.Renderer. */
 @Composable
 fun RenderNode(node: MobNode, modifier: Modifier = Modifier) {
-    val ox = floatProp(node.props, "offset_x") ?: 0f
-    val oy = floatProp(node.props, "offset_y") ?: 0f
-    if (ox != 0f || oy != 0f) {
-        Box(modifier = Modifier.offset(x = ox.dp, y = oy.dp)) {
-            RenderNodeInner(node, modifier)
-        }
-    } else {
-        RenderNodeInner(node, modifier)
-    }
+    // One call whatever the offset. offset_x / offset_y used to wrap the node in
+    // a Box(Modifier.offset) only when non-zero, so toggling one changed the
+    // composition's shape: everything below lost its remembered state, and a
+    // lazy list's retained state (keyed by its place in the composition, see
+    // MobLazyListStateKey) switched to another entry, jumping its scroll.
+    //
+    // At the head of the chain, ahead of the clickable, the gesture detectors
+    // and nodeModifier, the offset translates everything the node draws and
+    // its hit area, as the Box did, and as iOS's `.offset` does. Unlike the
+    // Box it no longer swallows what the parent passes in: a `weight` from a
+    // Row or Column now applies to an offset node too, as on iOS.
+    RenderNodeInner(node, modifier.then(mobOffset(node.props)))
+}
+
+private fun mobOffset(props: Map<String, Any?>): Modifier {
+    val ox = floatProp(props, "offset_x") ?: 0f
+    val oy = floatProp(props, "offset_y") ?: 0f
+    return if (ox == 0f && oy == 0f) Modifier else Modifier.offset(x = ox.dp, y = oy.dp)
 }
 
 /**
@@ -5084,16 +5093,28 @@ private fun RenderNodeInner(node: MobNode, modifier: Modifier) {
         // propagateMinConstraints hands the parent's minimums on unchanged.
         // The two calls are different composition groups, so a clip crossing 1
         // remounts the native view, as on iOS (decisions/2026-11-20-clip-*).
+        //
+        // For the same reason the offset that RenderNode puts in `m` never
+        // reaches it either, so it goes on a wrapper of its own, as RenderNode
+        // used to do for every node. Toggling it remounts the native view, as
+        // it always has; a native view holds no list state.
         "native_view"    -> {
-            val clip = mobFractionClip(node.props)
-            if (clip == Modifier) MobNativeViewRegistry.render(node)
-            else Box(modifier = clip, propagateMinConstraints = true) { MobNativeViewRegistry.render(node) }
+            val offset = mobOffset(node.props)
+            if (offset == Modifier) MobNativeViewNode(node)
+            else Box(modifier = offset) { MobNativeViewNode(node) }
         }
         "canvas"         -> MobCanvas(node, m)
         "gpu_view"       -> MobGpuView(node, m)
         "sheet"          -> MobSheetSlot(node) { state -> MobSheet(node, state) }
         "anchored"       -> MobAnchored(node, m)
     }
+}
+
+@Composable
+private fun MobNativeViewNode(node: MobNode) {
+    val clip = mobFractionClip(node.props)
+    if (clip == Modifier) MobNativeViewRegistry.render(node)
+    else Box(modifier = clip, propagateMinConstraints = true) { MobNativeViewRegistry.render(node) }
 }
 
 // ── anchored ─────────────────────────────────────────────────────────────────
@@ -5123,9 +5144,9 @@ private fun RenderNodeInner(node: MobNode, modifier: Modifier) {
 //   panel_max_height  dp cap on the panel                    default screen - 2*edge
 //   focusable         let the panel take keyboard focus      default false
 //
-// NOT read: offset_x / offset_y. RenderNode wraps any node carrying those in a
-// Box(Modifier.offset), which would move the ANCHOR, not the panel — hence the
-// separate panel_offset_* names. Do not add them.
+// NOT read: offset_x / offset_y. RenderNode puts those in the node's own
+// modifier, which would move the ANCHOR, not the panel — hence the separate
+// panel_offset_* names. Do not add them.
 @Composable
 private fun MobAnchored(node: MobNode, modifier: Modifier) {
     val anchor = node.children.getOrNull(0)

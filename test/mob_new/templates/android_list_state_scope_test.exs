@@ -44,4 +44,34 @@ defmodule MobNew.Templates.AndroidListStateScopeTest do
 
     assert tab_bar =~ "key(activeId) {"
   end
+
+  test "RenderNode keeps one composition shape whatever the offset", %{source: src} do
+    # A Box(Modifier.offset) only around offset nodes made toggling offset_y
+    # change the composition: the composite key hash under it moved, so a lazy
+    # list below switched to another retained state and its scroll jumped.
+    render_node =
+      src
+      |> String.split("fun RenderNode(node: MobNode, modifier: Modifier = Modifier) {")
+      |> Enum.at(1)
+      |> String.split("\n}\n")
+      |> hd()
+      |> String.replace(~r{^\s*//.*$}m, "")
+
+    assert render_node =~ "RenderNodeInner(node, modifier.then(mobOffset(node.props)))"
+    refute render_node =~ "Box("
+  end
+
+  test "a native view, which never gets the node modifier, still applies its offset", %{
+    source: src
+  } do
+    native =
+      src
+      |> String.split(~s|"native_view"    -> {|)
+      |> Enum.at(1)
+      |> String.split(~s|"canvas"|)
+      |> hd()
+
+    assert native =~ "val offset = mobOffset(node.props)"
+    assert native =~ "else Box(modifier = offset) { MobNativeViewNode(node) }"
+  end
 end

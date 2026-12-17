@@ -1437,6 +1437,10 @@ defmodule MobNew.ProjectGenerator do
       #
       # `~>` still allows the whole 0.9.x line above the floor.
       mob_dep = ~s({:mob,     "~> 0.9.42"})
+      # mob_dev 0.7.44 passes the iOS SDK defines (`-Dios_sdk_defines`) the
+      # generated ios/build.zig and build_device.zig apply (MOB-201); an older
+      # one passes none, so code gated on a newer SDK is compiled out with no
+      # warning.
       # mob_dev 0.7.41 finds the OTP runtime it just extracted on Windows
       # (mob #306); older ones fail `mix mob.install` there.
       # mob_dev 0.7.37 marks dev builds as development for Insider and
@@ -1461,7 +1465,7 @@ defmodule MobNew.ProjectGenerator do
       # mob 0.9.8 also accepts only the private per-app distribution cookie
       # that mob_dev 0.7.7 hands over (MOB-49), and 0.7.4 is where mob_dev
       # builds config/*.exs into `mob_app_config`, which mob loads on device.
-      mob_dev_dep = ~s({:mob_dev, "~> 0.7.41", only: :dev, runtime: false})
+      mob_dev_dep = ~s({:mob_dev, "~> 0.7.44", only: :dev, runtime: false})
       # 0.1.3 is the first release signed with a v2 envelope (0.1.2's v1
       # signature is refused by current mob_dev); mob.exs activates the
       # plugin, and the trust gate refuses an unsigned or v1-signed one.

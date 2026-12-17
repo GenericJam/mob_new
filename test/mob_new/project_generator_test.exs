@@ -352,9 +352,9 @@ defmodule MobNew.ProjectGeneratorTest do
       # 0.9.42 re-reads Android insets after a rotation, which the template's
       # MainActivity relies on (#155); 0.9.40 exports mob_deliver_alert_answer.
       assert content =~ ~s({:mob,     "~> 0.9.42"})
-      # mob_dev 0.7.41 fixes `mix mob.install` on Windows (mob #306); 0.7.37
-      # marks dev builds as development for Insider.
-      assert content =~ ~s({:mob_dev, "~> 0.7.41", only: :dev, runtime: false})
+      # mob_dev 0.7.44 passes the iOS SDK defines the build files apply
+      # (MOB-201); 0.7.41 fixes `mix mob.install` on Windows (mob #306).
+      assert content =~ ~s({:mob_dev, "~> 0.7.44", only: :dev, runtime: false})
       assert content =~ ~s({:mob_mishka, "~> 0.2"})
     end
 

@@ -8,7 +8,12 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
-## [Unreleased]
+## [0.6.31] - 2026-12-17
+
+### Changed
+- **New apps require mob_dev `~> 0.7.44`.** It is the first mob_dev that
+  passes the iOS SDK defines the generated build files below apply; with an
+  older one, code gated on a newer SDK is compiled out without a warning.
 
 ### Added
 - **iOS: the build files apply mob_dev's iOS SDK defines.** Generated
@@ -16,12 +21,15 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   comma-separated list mob_dev computes from the version of the SDK the build
   compiles against (`MOB_IOS_SDK_27_1` on an iOS 27.1+ SDK), and pass
   `-D<name>` to the Swift compile and every ObjC compile (mob's, the app's
-  and plugin ObjC NIFs). mob's code for iPhone Duo API is written under
+  and plugin ObjC NIFs). This lets mob write its iPhone Duo code under
   `#if MOB_IOS_SDK_27_1`, so it compiles only against an SDK that declares
-  that API, and mob still builds with Xcode 27.0 and 26.x (MOB-201). Without
+  that API while mob still builds with Xcode 27.0 and 26.x (MOB-201); the
+  first such code comes with reserved regions (MOB-202). Without
   a mob_dev that passes the option it defaults to empty. Existing apps keep
-  building without these edits, with that code compiled out, and mob_dev
-  warns. To take the defines, make these edits in **both** files:
+  building without these edits, with that code compiled out; `mix
+  mob.doctor` (mob_dev 0.7.44+) warns about each such file, and so does the
+  build when its SDK is 27.1 or later. To take the defines, make these edits
+  in **both** files:
   1. After the other `b.option(...)` lines at the top of `build()`, add:
      ```zig
      const ios_sdk_defines = b.option([]const u8, "ios_sdk_defines", "Comma-separated iOS SDK gate names (MOB_IOS_SDK_<MAJOR>_<MINOR>), -D on the Swift and ObjC compiles; empty if none") orelse "";

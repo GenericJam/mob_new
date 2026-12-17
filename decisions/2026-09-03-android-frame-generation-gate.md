@@ -123,4 +123,7 @@ trackers capture the new value.
 - `lazyListStates` is a plain `mutableMapOf` mutated from the Compose thread and
   cleared from the NIF thread. Pre-existing rather than introduced here, but the
   changelog's claim that the bridge registries are thread-safe does not hold for
-  that one.
+  that one. (2026-12-16, MOB-620: no longer true. Every access to
+  `lazyListStates` now holds its own lock, because the recreate path's
+  `replaceAll` would throw on a concurrent clear; see
+  `2026-12-16-android-state-survives-fold-and-recreate.md`.)

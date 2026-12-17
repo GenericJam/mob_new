@@ -8,6 +8,38 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Android: folding, unfolding and resizing the window keep the screen as
+  the user left it.** The generated `MainActivity` did not handle
+  `smallestScreenSize`, so a fold, an unfold or entering split screen
+  recreated the Activity, and the recreated one showed the BEAM's screen with
+  every lazy list back at the top, uncontrolled text fields empty, and focus
+  and the keyboard gone. Those changes are now handled in place, like
+  rotation, and still report orientation and size class to the BEAM. For the
+  recreates that remain (a locale change, the system recreating the
+  Activity), `MobBridge.releaseCompositionState()` keeps each lazy list's
+  position in a new `LazyListState` instead of clearing it, and text fields
+  save their text, selection, focus and whether the keyboard was up
+  (`rememberSaveable`; a `secure` field's text is not saved). Tab switching
+  is unchanged. The lazy list map is now locked against the BEAM thread's
+  clear. Existing apps copy, from a new project:
+  `android:configChanges` on `MainActivity` in `AndroidManifest.xml`; in
+  `MobBridge.kt`, the `lazyListStates` declaration with
+  `getOrCreateLazyListState` and the new `savedStateScope` below it, the body
+  of `releaseCompositionState()`, the `synchronized(lazyListStates)` clear in
+  `setRootJson`, the state at the top of `MobTextField` (from
+  `val controlled =` to the `LaunchedEffect(slotEpoch)` that restores focus;
+  `enabled` moved up into it), the `.focusRequester(focusRequester)` and
+  `focus.focused = state.isFocused` lines on the `TextField`'s modifier,
+  `MobFieldFocus`, `mobFieldFocusSaver` and `mobTextFieldSaver` with their
+  constants, `slotEpoch` and `listState` in `MobLazyList`, and the new
+  imports (`ViewCompat`, `WindowInsetsCompat`, `FocusRequester`,
+  `focusRequester`, `Saver`, `withFrameNanos`). See
+  `decisions/2026-12-16-android-state-survives-fold-and-recreate.md`.
+  (MOB-620)
+
 ## [0.6.29] - 2026-12-12
 
 ### Changed

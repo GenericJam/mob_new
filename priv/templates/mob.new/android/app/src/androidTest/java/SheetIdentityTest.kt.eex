@@ -125,20 +125,22 @@ class SheetIdentityTest {
 
     @Test
     fun listStateIdentityIgnoresHandleGenerationAndPrefersNodeId() {
+        // One place in the composition for every key here (mob_new #157 added the scope).
+        val scope = 0
         val untagged = list(null, includeId = false)
         val firstHandle = (41 shl 8) or 7
         val nextHandle = (42 shl 8) or 7
 
         assertEquals(
-            MobLazyListStateIdentity.keyFor(untagged, firstHandle),
-            MobLazyListStateIdentity.keyFor(untagged, nextHandle)
+            MobLazyListStateIdentity.keyFor(untagged, firstHandle, scope),
+            MobLazyListStateIdentity.keyFor(untagged, nextHandle, scope)
         )
-        assertEquals(null, MobLazyListStateIdentity.keyFor(untagged, -1))
+        assertEquals(null, MobLazyListStateIdentity.keyFor(untagged, -1, scope))
 
         val tagged = list("holdings")
         assertEquals(
-            MobLazyListStateIdentity.keyFor(tagged, firstHandle),
-            MobLazyListStateIdentity.keyFor(tagged, (99 shl 8) or 12)
+            MobLazyListStateIdentity.keyFor(tagged, firstHandle, scope),
+            MobLazyListStateIdentity.keyFor(tagged, (99 shl 8) or 12, scope)
         )
     }
 

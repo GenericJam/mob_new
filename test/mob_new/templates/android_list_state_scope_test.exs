@@ -28,7 +28,18 @@ defmodule MobNew.Templates.AndroidListStateScopeTest do
     # The composition survives navigation (MOB-146), so the remember has to key
     # on the slot epoch or a list in the same slot opens the next screen at the
     # previous one's offset.
-    assert src =~ "remember(stateKey, MobBridge.LocalSlotEpoch.current) {"
+    assert src =~ "val slotEpoch = MobBridge.LocalSlotEpoch.current"
+    assert src =~ "remember(stateKey, slotEpoch) { MobBridge.getOrCreateLazyListState(stateKey) }"
+  end
+
+  test "a list with no identity keeps its position through saved state", %{source: src} do
+    # It has no registry entry, so before MOB-620 an Activity recreate reopened
+    # it at the top. Saveable state survives the recreate and is still dropped
+    # when a tab switch disposes the list.
+    assert src =~
+             ~r/key\(slotEpoch, MobBridge\.savedStateScope\) \{\s+rememberSaveable\(saver = LazyListState\.Saver\) \{ LazyListState\(\) \}/
+
+    refute src =~ "else LazyListState()"
   end
 
   test "tab_bar content is keyed on the active tab", %{source: src} do

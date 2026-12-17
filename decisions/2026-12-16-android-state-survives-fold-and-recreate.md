@@ -48,25 +48,39 @@ SlotTable, and the crash surfaced a dispose later, out of `SlotWriter.close`.
      with a new `LazyListState` at the old index and offset instead of
      clearing the map: the position crosses, the composition handles do not.
      Moving these lists to `rememberSaveable` instead would lose the per-tab
-     retention, since a tab switch disposes the list.
+     retention, since a tab switch disposes the list. The map now takes its own
+     lock at all three sites: `setRootJson` clears it on the NIF thread, and a
+     clear during `replaceAll` would throw `ConcurrentModificationException`
+     out of `onCreate`.
    - **State the composition owns** (an uncontrolled field's text and
      selection, its focus, an id-less list's position) moves to
-     `rememberSaveable`, keyed as before on the navigation epoch. Saved state
-     survives a recreate and is dropped when its composable leaves the
-     composition, so tab switching keeps the 0.6.29 behaviour
-     (`2026-12-12-android-tab-bar-content-keyed-on-tab.md`): text and focus
-     reset, list positions kept.
-   - Focus is saved as a small `MobFieldFocus`; whether the keyboard was up is
-     read from the window's IME insets when the state is saved. A restored
-     focused field asks for focus, which raises the keyboard; if the keyboard
-     was down it is hidden again two frames later, once the input session's
-     show has gone out (hidden at once, the show landed after the hide). The
-     restored flags are read during composition: `onFocusChanged` reports the
-     new field as unfocused as soon as its modifier attaches, before any
-     effect, and overwrote them.
+     `rememberSaveable`. Saved state survives a recreate and is dropped when
+     its composable leaves the composition, so tab switching keeps the 0.6.29
+     behaviour (`2026-12-12-android-tab-bar-content-keyed-on-tab.md`): text
+     and focus reset, list positions kept.
+   - Each of those entries sits inside `key(slotEpoch,
+     MobBridge.savedStateScope)`. `rememberSaveable` keys its entry on the
+     composite key hash alone (its inputs only re-key the in-memory value), so
+     keyed on the epoch through its inputs, a navigation landing during a
+     recreate handed the old screen's text to the new screen's field in the
+     same slot. `savedStateScope` is drawn once per process: saved instance
+     state outlives the process, the BEAM does not, and a fresh BEAM's first
+     screen must not receive what the previous process saved.
+   - Focus is tracked live in a `MobFieldFocus` that is not keyed on the epoch
+     (the TextField keeps its focus across a navigation, MOB-146). What a
+     recreate should put back is a separate saved `Int`: unfocused, focused,
+     or focused with the keyboard, computed from that tracker and the window's
+     IME insets when the state is saved. A restored focused field asks for
+     focus, which raises the keyboard; if the keyboard was down it is hidden
+     again two frames later, once the input session's show has gone out
+     (hidden at once, the show landed after the hide), and only if the field
+     still has focus. A disabled field is not refocused.
 3. A `secure` field's text is not saved: saved instance state leaves the
-   process. A controlled field's text is the BEAM's, so a restored controlled
-   field that disagrees with the current `value` takes the BEAM's value.
+   process. Its saver returns nothing to save rather than the field using
+   `remember` instead of `rememberSaveable`, so a show/hide-password toggle
+   keeps one state holder and the text. A controlled field's text is the
+   BEAM's, so a restored controlled field that disagrees with the current
+   `value` takes the BEAM's value (in the saver's restore).
 
 Rejected: keeping the old `LazyListState` objects across the recreate
 (reintroduces the MOB-189 crash and leaks the old Activity through the layout
@@ -90,9 +104,11 @@ already does for lists).
 - Saved text goes into the Activity's saved instance state. Very large text in
   many uncontrolled fields could approach the Binder transaction limit; text
   that large belongs in assigns.
-- The process-death case is unchanged: the BEAM restarts and the screen
-  mounts fresh, so a saved position for a screen that no longer exists has
-  nothing to restore into.
+- The process-death case is unchanged for the state this adds:
+  `savedStateScope` differs in the new process, so the BEAM's fresh first
+  screen restores nothing. A `:scroll`'s `rememberScrollState()` was already
+  saveable before this change and is not scoped that way; it is left as it
+  was.
 - The two-frame wait before hiding the keyboard is empirical (Compose BOM
   2024.02). If a later Compose shows the keyboard later than that, a field
   restored with the keyboard down would come back with it up; nothing else

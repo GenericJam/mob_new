@@ -65,10 +65,7 @@ defmodule MobNew.Templates.AndroidRenderEpochTest do
 
     # Navigation resets the field's state (MOB-146): the mount point survives it.
     assert code =~ "val sync = remember(slotEpoch) { MobTextSync() }"
-    assert code =~ "remember(slotEpoch, calculation = initialField)"
-
-    assert code =~
-             "rememberSaveable(slotEpoch, stateSaver = TextFieldValue.Saver, init = initialField)"
+    assert code =~ "var field by key(slotEpoch, MobBridge.savedStateScope) {"
 
     assert code =~ "var seenEpoch by remember(slotEpoch) { mutableStateOf(epoch) }"
   end

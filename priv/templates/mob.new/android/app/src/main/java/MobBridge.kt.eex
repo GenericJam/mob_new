@@ -503,10 +503,29 @@ object MobBridge {
     // stable low-byte event slot. Either is scoped to the list's place in the
     // composition (MobLazyListStateKey). Navigation still clears all retained
     // state; an Activity recreate keeps the positions (releaseCompositionState).
+    //
+    // Guarded by its own monitor: composition reads it on the main thread,
+    // setRootJson clears it on the BEAM's NIF thread, and the recreate's
+    // replaceAll iterates it, which a concurrent clear would fail with a
+    // ConcurrentModificationException.
     private val lazyListStates = mutableMapOf<MobLazyListStateKey, LazyListState>()
 
     internal fun getOrCreateLazyListState(key: MobLazyListStateKey): LazyListState =
-        lazyListStates.getOrPut(key) { LazyListState() }
+        synchronized(lazyListStates) { lazyListStates.getOrPut(key) { LazyListState() } }
+
+    /**
+     * Part of the key of every saved-state entry MOB-620 adds (a text field's
+     * text and focus, an id-less list's position), next to the slot epoch.
+     *
+     * rememberSaveable keys its entry on the composite key hash alone; its
+     * inputs are not part of it. Keyed on the epoch only, a navigation that
+     * lands while the Activity is being recreated would hand the old screen's
+     * text to the new one in the same slot. And saved instance state outlives
+     * the process while the BEAM does not: after a process death a fresh BEAM
+     * mounts its first screen, and what the old one's screen saved must not
+     * land in it. A value drawn once per process keeps both apart.
+     */
+    val savedStateScope: Long = java.util.Random().nextLong()
 
     // ── Test harness: id-addressable scroll registry + in-process capture ──────
     //
@@ -701,8 +720,10 @@ object MobBridge {
             frameGeneration++
             elementFramesById.clear()
         }
-        lazyListStates.replaceAll { _, old ->
-            LazyListState(old.firstVisibleItemIndex, old.firstVisibleItemScrollOffset)
+        synchronized(lazyListStates) {
+            lazyListStates.replaceAll { _, old ->
+                LazyListState(old.firstVisibleItemIndex, old.firstVisibleItemScrollOffset)
+            }
         }
         scrollHandlesById.clear()
     }
@@ -1909,7 +1930,7 @@ object MobBridge {
                 frameGeneration++
                 elementFramesById.clear()
             }
-            lazyListStates.clear()
+            synchronized(lazyListStates) { lazyListStates.clear() }
             scrollHandlesById.clear()
             _rootState.value.navKey + 1
         } else {
@@ -5612,53 +5633,55 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
     // navigation (MOB-146), and without the key an uncontrolled field on the
     // next screen would inherit the text typed on this one.
     //
-    // Saveable, so text and selection survive an Activity recreate (MOB-620):
-    // the BEAM keeps the screen, and an uncontrolled field's text exists only
-    // here. A `secure` field is not saved: its text would sit in the saved
-    // instance state, which leaves the process.
+    // Saved, so text and selection survive an Activity recreate (MOB-620): the
+    // BEAM keeps the screen, and an uncontrolled field's text exists only here.
+    // See mobTextFieldSaver for what is saved and what a restore yields, and
+    // MobBridge.savedStateScope for why the key carries more than the epoch.
     val controlled = node.props.containsKey("value")
     val incoming = node.props["value"] as? String ?: ""
     val epoch = LocalRenderEpoch.current
     val slotEpoch = MobBridge.LocalSlotEpoch.current
     val sync = remember(slotEpoch) { MobTextSync() }
-    val initialField = { mutableStateOf(TextFieldValue(incoming, TextRange(incoming.length))) }
-    var field by if (isSecure) {
-        remember(slotEpoch, calculation = initialField)
-    } else {
-        rememberSaveable(slotEpoch, stateSaver = TextFieldValue.Saver, init = initialField)
+    val fieldSaver = remember(isSecure, controlled, incoming) {
+        mobTextFieldSaver(isSecure, incoming.takeIf { controlled })
     }
-    // Runs once per field instance. A field restored after a recreate shows
-    // what it saved, but a controlled field's text is the BEAM's, which can
-    // have moved on while the Activity was gone; the saved caret is kept only
-    // when the text still matches.
-    remember(slotEpoch) {
-        if (controlled && field.text != incoming) {
-            field = TextFieldValue(incoming, TextRange(incoming.length))
+    var field by key(slotEpoch, MobBridge.savedStateScope) {
+        rememberSaveable(saver = fieldSaver) {
+            mutableStateOf(TextFieldValue(incoming, TextRange(incoming.length)))
         }
     }
     var seenEpoch by remember(slotEpoch) { mutableStateOf(epoch) }
 
+    // Withholding on_change only stopped the BEAM hearing about edits: the
+    // field stayed focusable and editable, looked live and went nowhere. The
+    // Mishka number, OTP and mask inputs say `enabled: false`; `disabled: true`
+    // is the spelling every other mob node uses. Either one disables it.
+    val enabled = boolProp(node.props, "enabled") != false &&
+        boolProp(node.props, "disabled") != true
+
     // Focus and the keyboard belong to the window, so a recreated Activity
-    // starts with neither. MobFieldFocus is saved with the field and puts both
-    // back: focus, and the keyboard only if it was up when the state was saved.
-    //
-    // What to put back is read here, in composition. onFocusChanged reports
-    // the new, unfocused field as soon as its modifier attaches, which is
-    // before any effect runs, and would overwrite the restored flag.
-    val fieldFocus = rememberSaveable(slotEpoch, saver = mobFieldFocusSaver(hostView)) { MobFieldFocus() }
-    val restoreFocus = remember(fieldFocus) { fieldFocus.focused }
-    val restoreKeyboard = remember(fieldFocus) { fieldFocus.keyboardWasUp }
+    // starts with neither. `focus` follows the TextField's own focus. It is
+    // not keyed on the epoch, because the TextField and its focus survive a
+    // navigation (MOB-146). What a recreate should put back is a separate,
+    // saved value: computed from `focus` and the window's IME insets when the
+    // state is saved, FIELD_UNFOCUSED otherwise (mobFieldFocusSaver).
+    val focus = remember { MobFieldFocus() }
+    val focusSaver = remember(hostView, focus) { mobFieldFocusSaver(hostView, focus) }
+    val restoredFocus = key(slotEpoch, MobBridge.savedStateScope) {
+        rememberSaveable(saver = focusSaver) { FIELD_UNFOCUSED }
+    }
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(fieldFocus) {
-        if (!restoreFocus) return@LaunchedEffect
+    LaunchedEffect(slotEpoch) {
+        if (restoredFocus == FIELD_UNFOCUSED || !enabled) return@LaunchedEffect
         // Focusing starts an input session, which raises the keyboard. A field
         // the user had put the keyboard away from, or one typed into from a
         // hardware keyboard, gets it put away again once the session's show
         // has gone out; hidden in the same frame, the show lands after it.
+        // Only while this field still has focus: the hide is the window's.
         focusRequester.requestFocus()
-        if (!restoreKeyboard) {
+        if (restoredFocus == FIELD_FOCUSED) {
             repeat(KEYBOARD_SHOW_FRAMES) { withFrameNanos { } }
-            keyboardController?.hide()
+            if (focus.focused) keyboardController?.hide()
         }
     }
 
@@ -5677,13 +5700,6 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
     // siblings got 0 px (silently invisible).
     val fillWidth = boolProp(node.props, "fill_width") ?: false
     val tfModifier = if (fillWidth) modifier.fillMaxWidth() else modifier
-
-    // Withholding on_change only stopped the BEAM hearing about edits: the
-    // field stayed focusable and editable, looked live and went nowhere. The
-    // Mishka number, OTP and mask inputs say `enabled: false`; `disabled: true`
-    // is the spelling every other mob node uses. Either one disables it.
-    val enabled = boolProp(node.props, "enabled") != false &&
-        boolProp(node.props, "disabled") != true
 
     // The web's `maxlength`, enforced in the field. A screen that truncates in
     // Elixir instead produces a value equal to the previous one, an unchanged
@@ -5796,7 +5812,7 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
         modifier      = tfModifier
             .focusRequester(focusRequester)
             .onFocusChanged { state ->
-                fieldFocus.focused = state.isFocused
+                focus.focused = state.isFocused
                 if (state.isFocused) {
                     // The tap that focused the field placed the caret too.
                     if (caretAtEnd) field = field.copy(selection = TextRange(field.text.length))
@@ -5824,13 +5840,8 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
     )
 }
 
-/**
- * A text field's focus as its saved state carries it across an Activity
- * recreate. [keyboardWasUp] is read when the state is saved, not tracked: only
- * that moment matters, and tracking IME insets would recompose every field on
- * every frame of the keyboard's animation.
- */
-internal class MobFieldFocus(var focused: Boolean = false, val keyboardWasUp: Boolean = false)
+/** Whether a text field's TextField has focus, as onFocusChanged last said. */
+internal class MobFieldFocus(var focused: Boolean = false)
 
 private const val KEYBOARD_SHOW_FRAMES = 2
 
@@ -5838,19 +5849,52 @@ private const val FIELD_UNFOCUSED = 0
 private const val FIELD_FOCUSED = 1
 private const val FIELD_FOCUSED_WITH_KEYBOARD = 2
 
-private fun mobFieldFocusSaver(view: View) = Saver<MobFieldFocus, Int>(
-    save = { f ->
+/**
+ * Saves what a recreated field should put back: nothing, focus, or focus with
+ * the keyboard. The keyboard is read when the state is saved, not tracked:
+ * only that moment matters, and tracking IME insets would recompose the field
+ * whenever the keyboard came or went. The value a restore yields is the saved
+ * one; a field that was never restored holds FIELD_UNFOCUSED.
+ */
+private fun mobFieldFocusSaver(view: View, focus: MobFieldFocus) = Saver<Int, Int>(
+    save = {
         when {
-            !f.focused -> FIELD_UNFOCUSED
+            !focus.focused -> FIELD_UNFOCUSED
             ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true ->
                 FIELD_FOCUSED_WITH_KEYBOARD
             else -> FIELD_FOCUSED
         }
     },
-    restore = { saved ->
-        MobFieldFocus(focused = saved != FIELD_UNFOCUSED, keyboardWasUp = saved == FIELD_FOCUSED_WITH_KEYBOARD)
-    },
+    restore = { it },
 )
+
+/**
+ * Saves a text field's text and selection.
+ *
+ * A `secure` field saves nothing (null leaves it out of the saved state):
+ * saved instance state leaves the process, and a password has no business
+ * there. One saver for both, rather than `remember` for one and
+ * `rememberSaveable` for the other, so a show/hide-password toggle keeps the
+ * field's state instead of swapping it for a new one.
+ *
+ * [controlledValue] is the BEAM's current value for a controlled field, null
+ * for an uncontrolled one. The BEAM can have moved on while the Activity was
+ * gone, so a restored controlled field whose saved text differs takes the
+ * BEAM's; the saved caret is kept only while the text still matches.
+ */
+private fun mobTextFieldSaver(secure: Boolean, controlledValue: String?) =
+    Saver<MutableState<TextFieldValue>, Any>(
+        save = { state -> if (secure) null else with(TextFieldValue.Saver) { save(state.value) } },
+        restore = { saved ->
+            val restored = TextFieldValue.Saver.restore(saved)
+            val value = if (controlledValue != null && restored?.text != controlledValue) {
+                TextFieldValue(controlledValue, TextRange(controlledValue.length))
+            } else {
+                restored ?: TextFieldValue()
+            }
+            mutableStateOf(value)
+        },
+    )
 
 @Composable
 private fun MobToggle(node: MobNode, modifier: Modifier) {
@@ -7705,7 +7749,9 @@ private fun MobLazyList(node: MobNode, modifier: Modifier) {
     val listState = if (stateKey != null) {
         remember(stateKey, slotEpoch) { MobBridge.getOrCreateLazyListState(stateKey) }
     } else {
-        rememberSaveable(slotEpoch, saver = LazyListState.Saver) { LazyListState() }
+        key(slotEpoch, MobBridge.savedStateScope) {
+            rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+        }
     }
 
     // Register by :id so Mob.Test.scroll_info/scroll_to can address this list.

@@ -53,40 +53,79 @@ defmodule MobNew.Templates.AndroidFoldStateTest do
     bridge = read("main/java/MobBridge.kt.eex") |> code_only()
     field = region(bridge, "private fun MobTextField(", "private fun MobToggle(")
 
-    assert field =~
-             "val fieldFocus = rememberSaveable(slotEpoch, saver = mobFieldFocusSaver(hostView)) { MobFieldFocus() }"
+    # Live focus is not keyed on the epoch: the TextField keeps its focus
+    # across a navigation (MOB-146). What to restore is a separate saved value.
+    assert field =~ "val focus = remember { MobFieldFocus() }"
 
-    # What to restore is read in composition: onFocusChanged reports the new
-    # field unfocused when its modifier attaches, before any effect runs.
-    assert field =~ "val restoreFocus = remember(fieldFocus) { fieldFocus.focused }"
-    assert field =~ "val restoreKeyboard = remember(fieldFocus) { fieldFocus.keyboardWasUp }"
+    assert field =~
+             ".focusRequester(focusRequester) .onFocusChanged { state -> focus.focused = state.isFocused"
+
+    assert field =~
+             "val restoredFocus = key(slotEpoch, MobBridge.savedStateScope) { rememberSaveable(saver = focusSaver) { FIELD_UNFOCUSED } }"
 
     # Focus raises the keyboard; one that was down is put away once the
-    # session's show has gone out, not in the same frame.
+    # session's show has gone out, and only while this field still has focus.
     assert field =~
-             "LaunchedEffect(fieldFocus) { if (!restoreFocus) return@LaunchedEffect focusRequester.requestFocus() if (!restoreKeyboard) { repeat(KEYBOARD_SHOW_FRAMES) { withFrameNanos { } } keyboardController?.hide() } }"
+             "LaunchedEffect(slotEpoch) { if (restoredFocus == FIELD_UNFOCUSED || !enabled) return@LaunchedEffect"
 
     assert field =~
-             ".focusRequester(focusRequester) .onFocusChanged { state -> fieldFocus.focused = state.isFocused"
+             "focusRequester.requestFocus() if (restoredFocus == FIELD_FOCUSED) { repeat(KEYBOARD_SHOW_FRAMES) { withFrameNanos { } } if (focus.focused) keyboardController?.hide() } }"
 
     # The keyboard is read when the state is saved, from the window's insets.
+    saver = region(bridge, "private fun mobFieldFocusSaver(", "private fun mobTextFieldSaver(")
+
+    assert saver =~
+             "!focus.focused -> FIELD_UNFOCUSED ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true -> FIELD_FOCUSED_WITH_KEYBOARD"
+  end
+
+  test "text field state is saved under the epoch and this process" do
+    bridge = read("main/java/MobBridge.kt.eex") |> code_only()
+    field = region(bridge, "private fun MobTextField(", "private fun MobToggle(")
+
+    # rememberSaveable's inputs are not part of its key: the epoch has to be a
+    # key() around it, or a navigation during a recreate hands the old screen's
+    # text to the new one. The process scope keeps a fresh BEAM's first screen
+    # from receiving what the previous process saved.
     assert field =~
-             "ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true -> FIELD_FOCUSED_WITH_KEYBOARD"
+             "var field by key(slotEpoch, MobBridge.savedStateScope) { rememberSaveable(saver = fieldSaver) {"
+
+    refute field =~ "rememberSaveable(slotEpoch"
+    assert bridge =~ "val savedStateScope: Long = java.util.Random().nextLong()"
+  end
+
+  test "a secure field saves no text, through the same saver as any other field" do
+    bridge = read("main/java/MobBridge.kt.eex") |> code_only()
+    field = region(bridge, "private fun MobTextField(", "private fun MobToggle(")
+    saver = region(bridge, "private fun mobTextFieldSaver(", "private fun MobToggle(")
+
+    # One state holder whatever `secure` says, so a show/hide toggle keeps the text.
+    assert field =~ "mobTextFieldSaver(isSecure, incoming.takeIf { controlled })"
+    refute field =~ "if (isSecure) { remember("
+
+    assert saver =~
+             "save = { state -> if (secure) null else with(TextFieldValue.Saver) { save(state.value) } }"
   end
 
   test "a restored controlled field defers to the BEAM's value" do
     bridge = read("main/java/MobBridge.kt.eex") |> code_only()
-    field = region(bridge, "private fun MobTextField(", "private fun MobToggle(")
+    saver = region(bridge, "private fun mobTextFieldSaver(", "private fun MobToggle(")
 
-    assert field =~
-             "remember(slotEpoch) { if (controlled && field.text != incoming) { field = TextFieldValue(incoming, TextRange(incoming.length)) } }"
+    assert saver =~
+             "if (controlledValue != null && restored?.text != controlledValue) { TextFieldValue(controlledValue, TextRange(controlledValue.length)) }"
   end
 
-  test "a secure field's text is not put in the saved state" do
+  test "the lazy list registry is guarded against the NIF thread's clear" do
     bridge = read("main/java/MobBridge.kt.eex") |> code_only()
-    field = region(bridge, "private fun MobTextField(", "private fun MobToggle(")
 
-    assert field =~
-             "var field by if (isSecure) { remember(slotEpoch, calculation = initialField) } else { rememberSaveable("
+    assert bridge =~
+             "synchronized(lazyListStates) { lazyListStates.getOrPut(key) { LazyListState() } }"
+
+    assert bridge =~ "synchronized(lazyListStates) { lazyListStates.clear() }"
+    assert bridge =~ "synchronized(lazyListStates) { lazyListStates.replaceAll {"
+    # No clear outside the lock.
+    count = fn pattern -> length(String.split(bridge, pattern)) - 1 end
+
+    assert count.("lazyListStates.clear()") ==
+             count.("synchronized(lazyListStates) { lazyListStates.clear() }")
   end
 end

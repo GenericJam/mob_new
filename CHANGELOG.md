@@ -23,16 +23,20 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   position in a new `LazyListState` instead of clearing it, and text fields
   save their text, selection, focus and whether the keyboard was up
   (`rememberSaveable`; a `secure` field's text is not saved). Tab switching
-  is unchanged. Existing apps copy, from a new project:
+  is unchanged. The lazy list map is now locked against the BEAM thread's
+  clear. Existing apps copy, from a new project:
   `android:configChanges` on `MainActivity` in `AndroidManifest.xml`; in
-  `MobBridge.kt`, the body of `releaseCompositionState()`, the state at the
-  top of `MobTextField` (from `val controlled =` to the `LaunchedEffect` that
-  restores focus), the `.focusRequester(focusRequester)` and
-  `fieldFocus.focused = ...` lines on the `TextField`'s modifier,
-  `MobFieldFocus` and `mobFieldFocusSaver` with their constants, the
-  `listState` in `MobLazyList`, and the new imports (`ViewCompat`,
-  `WindowInsetsCompat`, `FocusRequester`, `focusRequester`, `Saver`,
-  `withFrameNanos`). See
+  `MobBridge.kt`, the `lazyListStates` declaration with
+  `getOrCreateLazyListState` and the new `savedStateScope` below it, the body
+  of `releaseCompositionState()`, the `synchronized(lazyListStates)` clear in
+  `setRootJson`, the state at the top of `MobTextField` (from
+  `val controlled =` to the `LaunchedEffect(slotEpoch)` that restores focus;
+  `enabled` moved up into it), the `.focusRequester(focusRequester)` and
+  `focus.focused = state.isFocused` lines on the `TextField`'s modifier,
+  `MobFieldFocus`, `mobFieldFocusSaver` and `mobTextFieldSaver` with their
+  constants, `slotEpoch` and `listState` in `MobLazyList`, and the new
+  imports (`ViewCompat`, `WindowInsetsCompat`, `FocusRequester`,
+  `focusRequester`, `Saver`, `withFrameNanos`). See
   `decisions/2026-12-16-android-state-survives-fold-and-recreate.md`.
   (MOB-620)
 

@@ -40,7 +40,7 @@ defmodule MobNew.Templates.AndroidActivityRelaunchTest do
     refute body =~ "lazyListStates.clear()"
 
     assert body =~
-             "lazyListStates.replaceAll { _, old -> LazyListState(old.firstVisibleItemIndex, old.firstVisibleItemScrollOffset) }"
+             "lazyListStates.replaceAll { _, old -> LazyListState(old.firstVisibleItemIndex, old.firstVisibleItemScrollOffset) } }"
   end
 
   test "onCreate releases composition state before setContent", %{main: main} do

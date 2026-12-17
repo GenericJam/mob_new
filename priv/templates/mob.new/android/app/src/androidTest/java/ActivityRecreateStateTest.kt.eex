@@ -2,6 +2,10 @@ package <%= java_package %>
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -63,12 +67,47 @@ class ActivityRecreateStateTest {
         val restorer = render { field("recreate-secure", extra = """, "secure": true""") }
         composeTestRule.onNodeWithTag("recreate-secure").performClick()
         composeTestRule.onNodeWithTag("recreate-secure").performTextInput("hunter2")
+        // Masked, so not "hunter2": anything but empty proves the typing landed.
+        composeTestRule.onNodeWithTag("recreate-secure").assert(editableText("•••••••"))
 
         restorer.emulateSavedInstanceStateRestore()
 
-        // EditableText alone: an empty field also carries its (empty) placeholder as Text.
-        composeTestRule.onNodeWithTag("recreate-secure")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+        composeTestRule.onNodeWithTag("recreate-secure").assert(editableText(""))
+    }
+
+    /** A show/hide-password toggle flips `secure` on a live field; the text stays. */
+    @Test
+    fun togglingSecureKeepsTheText() {
+        var secure by mutableStateOf(true)
+        render { field("recreate-toggle", extra = if (secure) """, "secure": true""" else "") }
+        composeTestRule.onNodeWithTag("recreate-toggle").performClick()
+        composeTestRule.onNodeWithTag("recreate-toggle").performTextInput("hunter2")
+
+        composeTestRule.runOnIdle { secure = false }
+
+        composeTestRule.onNodeWithTag("recreate-toggle").assert(editableText("hunter2"))
+    }
+
+    /**
+     * A navigation that lands while the Activity is being recreated: the new
+     * screen's field sits in the same slot, and must not get the old one's text.
+     */
+    @Test
+    fun aNavigationDuringTheRecreateStartsTheFieldEmpty() {
+        var slotEpoch = 1
+        val restorer = StateRestorationTester(composeTestRule)
+        restorer.setContent {
+            CompositionLocalProvider(MobBridge.LocalSlotEpoch provides slotEpoch) {
+                Box(Modifier.size(width = 300.dp, height = 400.dp)) { RenderNode(field("recreate-nav")) }
+            }
+        }
+        composeTestRule.onNodeWithTag("recreate-nav").performClick()
+        composeTestRule.onNodeWithTag("recreate-nav").performTextInput("old screen")
+
+        slotEpoch = 2
+        restorer.emulateSavedInstanceStateRestore()
+
+        composeTestRule.onNodeWithTag("recreate-nav").assert(editableText("")).assertIsNotFocused()
     }
 
     /** The BEAM's value changed while the Activity was gone: the BEAM wins over the saved text. */
@@ -84,7 +123,12 @@ class ActivityRecreateStateTest {
             .assertTextEquals("changed by the BEAM", includeEditableText = true)
     }
 
-    /** A list with an :id lives in MobBridge.lazyListStates, which onCreate releases. */
+    /**
+     * A list with an :id lives in MobBridge.lazyListStates, which onCreate
+     * releases. StateRestorationTester disposes and rebuilds in one call, so
+     * the release runs while the first composition is still alive; on a
+     * device it runs after the old Activity's composition is disposed.
+     */
     @Test
     fun aListWithAnIdKeepsItsPositionAcrossTheRelease() {
         val restorer = render { list(id = "recreate-list") }
@@ -124,6 +168,9 @@ class ActivityRecreateStateTest {
         composeTestRule.waitForIdle()
         return restorer
     }
+
+    private fun editableText(text: String) =
+        SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(text))
 
     private fun field(id: String, extra: String = ""): MobNode =
         MobJson.parseNode("""{"type": "text_field", "props": {"id": "$id"$extra}, "children": []}""")

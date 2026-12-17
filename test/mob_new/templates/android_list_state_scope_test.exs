@@ -37,7 +37,7 @@ defmodule MobNew.Templates.AndroidListStateScopeTest do
     # it at the top. Saveable state survives the recreate and is still dropped
     # when a tab switch disposes the list.
     assert src =~
-             "rememberSaveable(slotEpoch, saver = LazyListState.Saver) { LazyListState() }"
+             ~r/key\(slotEpoch, MobBridge\.savedStateScope\) \{\s+rememberSaveable\(saver = LazyListState\.Saver\) \{ LazyListState\(\) \}/
 
     refute src =~ "else LazyListState()"
   end

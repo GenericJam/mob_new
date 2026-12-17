@@ -587,8 +587,11 @@ git config core.hooksPath .githooks
   (MOB-620).** `MainActivity`'s `configChanges` must keep
   `screenSize|smallestScreenSize|screenLayout|orientation`; without
   `smallestScreenSize` a fold recreates the Activity. For the recreates that
-  remain, state the composition owns goes in `rememberSaveable` (keyed on the
-  slot epoch, so tab switches and navigation still drop it), and
+  remain, state the composition owns goes in `rememberSaveable` wrapped in
+  `key(slotEpoch, MobBridge.savedStateScope)`; its inputs are not part of the
+  saved key, so `rememberSaveable(slotEpoch)` alone leaks one screen's state
+  into the next. A `LazyListState` lives in the locked `lazyListStates` map,
+  and
   `releaseCompositionState()` re-seeds `lazyListStates` with fresh holders at
   the old positions; never hand a `LazyListState` object to a new Activity's
   composition. Emulator testing: a fold always passes through the "swipe up

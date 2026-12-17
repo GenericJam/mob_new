@@ -133,6 +133,27 @@ jobs:
           # binary by its absolute path, which changes every run.
           use-cache: false
 
+      # ios_header_deps_test computes the iOS SDK defines with mob_dev's
+      # MobDev.Toolchain (MOB-201). A change to them is paired with a mob_dev
+      # branch of the same name (case-insensitive) until it merges; check that
+      # branch out when it exists, otherwise mob_dev master.
+      - name: Resolve paired mob_dev branch
+        id: mobdevref
+        run: |
+          branch="${{ github.head_ref || github.ref_name }}"
+          ref=$(git ls-remote --heads https://github.com/GenericJam/mob_dev.git \
+            | awk '{sub("refs/heads/", "", $2); print $2}' \
+            | grep -ix -- "$branch" | head -1 || true)
+          echo "ref=${ref:-master}" >> "$GITHUB_OUTPUT"
+          echo "mob_dev ref: ${ref:-master}"
+
+      - name: Checkout mob_dev (iOS SDK defines)
+        uses: actions/checkout@v4
+        with:
+          repository: GenericJam/mob_dev
+          ref: ${{ steps.mobdevref.outputs.ref }}
+          path: mob_dev-checkout
+
       - name: Cache deps + _build
         uses: actions/cache@v4
         with:
@@ -144,6 +165,8 @@ jobs:
 
       - run: mix deps.get
       - run: mix test test/mob_new/templates/android_tflite_link_test.exs test/mob_new/templates/android_float_abi_test.exs test/mob_new/templates/ios_tflite_link_test.exs test/mob_new/templates/ios_header_deps_test.exs test/mob_new/templates/android_sqlite_optional_test.exs
+        env:
+          MOB_DEV_DIR: ${{ github.workspace }}/mob_dev-checkout
 
   security_scan:
     name: Security scan (mix_audit + osv-scanner)

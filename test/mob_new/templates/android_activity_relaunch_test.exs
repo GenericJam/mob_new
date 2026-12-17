@@ -29,8 +29,18 @@ defmodule MobNew.Templates.AndroidActivityRelaunchTest do
     # Under the same lock setRootJson takes, with the generation bumped first,
     # so a late frame write from the disposed composition is refused.
     assert body =~ "synchronized(frameLock) { frameGeneration++ elementFramesById.clear() }"
-    assert body =~ "lazyListStates.clear()"
     assert body =~ "scrollHandlesById.clear()"
+  end
+
+  test "the release keeps list positions in new holders", %{bridge: bridge} do
+    # MOB-620: a recreate (fold, resize) shows the screen the BEAM still has, so
+    # a list reopens where it was. The old LazyListState object must not cross:
+    # it holds handles into the disposed composition.
+    body = region(bridge, "fun releaseCompositionState() {", "fun frameTrackingModifier")
+    refute body =~ "lazyListStates.clear()"
+
+    assert body =~
+             "lazyListStates.replaceAll { _, old -> LazyListState(old.firstVisibleItemIndex, old.firstVisibleItemScrollOffset) }"
   end
 
   test "onCreate releases composition state before setContent", %{main: main} do

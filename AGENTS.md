@@ -583,6 +583,20 @@ git config core.hooksPath .githooks
   one (`WindowInsets.safeDrawing`, used by `MobAnchored`) comes in as
   `ComposeWindowInsets`. Importing both unaliased is an ambiguity error.
 
+- **Android fold and resize are configuration changes, not recreates
+  (MOB-620).** `MainActivity`'s `configChanges` must keep
+  `screenSize|smallestScreenSize|screenLayout|orientation`; without
+  `smallestScreenSize` a fold recreates the Activity. For the recreates that
+  remain, state the composition owns goes in `rememberSaveable` (keyed on the
+  slot epoch, so tab switches and navigation still drop it), and
+  `releaseCompositionState()` re-seeds `lazyListStates` with fresh holders at
+  the old positions; never hand a `LazyListState` object to a new Activity's
+  composition. Emulator testing: a fold always passes through the "swipe up
+  to continue" keyguard, and agent-device makes its own IME the default, which
+  never shows a keyboard (`adb shell ime set
+  com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME`).
+  See `decisions/2026-12-16-android-state-survives-fold-and-recreate.md`.
+
 - **Every `setRootJson` bumps `RootState.epoch`.** Controlled widgets
   (`MobTextField`, `MobSlider`) resync on `LocalRenderEpoch`, not on
   `remember(node.props["value"])`: an equal value after a rejected keystroke

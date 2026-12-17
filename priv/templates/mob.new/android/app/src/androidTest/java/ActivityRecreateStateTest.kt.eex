@@ -1,0 +1,138 @@
+package <%= java_package %>
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * MOB-620: what an Activity recreate keeps. The BEAM and MobBridge.rootState
+ * outlive the Activity, so a recreated one shows the same screen and must show
+ * it as the user left it: list positions, uncontrolled text, focus.
+ * StateRestorationTester disposes the composition and builds it again from the
+ * saved instance state, as a recreate does.
+ */
+class ActivityRecreateStateTest {
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    fun anUncontrolledFieldKeepsItsTextAndFocus() {
+        val restorer = render { field("recreate-uncontrolled") }
+        composeTestRule.onNodeWithTag("recreate-uncontrolled").performClick()
+        composeTestRule.onNodeWithTag("recreate-uncontrolled").performTextInput("typed before")
+
+        restorer.emulateSavedInstanceStateRestore()
+
+        composeTestRule.onNodeWithTag("recreate-uncontrolled")
+            .assertTextEquals("typed before", includeEditableText = true)
+            .assertIsFocused()
+    }
+
+    @Test
+    fun anUnfocusedFieldStaysUnfocused() {
+        val restorer = render { field("recreate-unfocused") }
+
+        restorer.emulateSavedInstanceStateRestore()
+
+        composeTestRule.onNodeWithTag("recreate-unfocused").assertIsNotFocused()
+    }
+
+    @Test
+    fun aSecureFieldIsNotSaved() {
+        val restorer = render { field("recreate-secure", extra = """, "secure": true""") }
+        composeTestRule.onNodeWithTag("recreate-secure").performClick()
+        composeTestRule.onNodeWithTag("recreate-secure").performTextInput("hunter2")
+
+        restorer.emulateSavedInstanceStateRestore()
+
+        // EditableText alone: an empty field also carries its (empty) placeholder as Text.
+        composeTestRule.onNodeWithTag("recreate-secure")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+    }
+
+    /** The BEAM's value changed while the Activity was gone: the BEAM wins over the saved text. */
+    @Test
+    fun aControlledFieldTakesTheBeamsValueOverItsSavedOne() {
+        var value = "saved"
+        val restorer = render { field("recreate-controlled", extra = """, "value": "$value"""") }
+
+        value = "changed by the BEAM"
+        restorer.emulateSavedInstanceStateRestore()
+
+        composeTestRule.onNodeWithTag("recreate-controlled")
+            .assertTextEquals("changed by the BEAM", includeEditableText = true)
+    }
+
+    /** A list with an :id lives in MobBridge.lazyListStates, which onCreate releases. */
+    @Test
+    fun aListWithAnIdKeepsItsPositionAcrossTheRelease() {
+        val restorer = render { list(id = "recreate-list") }
+        composeTestRule.onNodeWithTag("recreate-list").performScrollToIndex(60)
+        val before = composeTestRule.runOnIdle { MobBridge.scrollHandle("recreate-list").lazyState!! }
+
+        composeTestRule.runOnIdle { MobBridge.releaseCompositionState() }
+        restorer.emulateSavedInstanceStateRestore()
+
+        composeTestRule.runOnIdle {
+            val after = MobBridge.scrollHandle("recreate-list").lazyState!!
+            assertNotSame("the released LazyListState was handed back", before, after)
+            assertEquals(60, after.firstVisibleItemIndex)
+        }
+    }
+
+    /** No :id and no on_end_reached: no registry entry, so the saved state carries it. */
+    @Test
+    fun aListWithoutAnIdKeepsItsPosition() {
+        val restorer = render { list(id = null) }
+        composeTestRule.onNodeWithText("Row 1").assertIsDisplayed()
+        // An id-less list has no test tag; it is the only scrollable here.
+        composeTestRule.onNode(hasScrollToIndexAction()).performScrollToIndex(60)
+
+        composeTestRule.runOnIdle { MobBridge.releaseCompositionState() }
+        restorer.emulateSavedInstanceStateRestore()
+
+        composeTestRule.onNodeWithText("Row 61").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Row 1").assertDoesNotExist()
+    }
+
+    private fun render(node: () -> MobNode): StateRestorationTester {
+        val restorer = StateRestorationTester(composeTestRule)
+        restorer.setContent {
+            Box(Modifier.size(width = 300.dp, height = 400.dp)) { RenderNode(node()) }
+        }
+        composeTestRule.waitForIdle()
+        return restorer
+    }
+
+    private fun field(id: String, extra: String = ""): MobNode =
+        MobJson.parseNode("""{"type": "text_field", "props": {"id": "$id"$extra}, "children": []}""")
+
+    private fun list(id: String?): MobNode {
+        val rows = (1..200).joinToString(",") { n ->
+            """{"type": "text", "props": {"text": "Row $n", "padding": 8}, "children": []}"""
+        }
+        val idProp = id?.let { """"id": "$it"""" } ?: ""
+        return MobJson.parseNode("""{"type": "lazy_list", "props": {$idProp}, "children": [$rows]}""")
+    }
+}

@@ -32,9 +32,14 @@
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {
+    // The iOS 17.0 floor, as in the swiftc/clang `-target` and
+    // `-miphoneos-version-min` flags below. Without it Zig stamps its own
+    // default minimum (18.0 with Zig 0.17) on the objects it compiles, so they
+    // claim a newer iOS than the app's 17.0 floor (MOB-201).
     const target = b.resolveTargetQuery(.{
         .cpu_arch = .aarch64,
         .os_tag = .ios,
+        .os_version_min = .{ .semver = .{ .major = 17, .minor = 0, .patch = 0 } },
     });
     const optimize: std.builtin.OptimizeMode = .ReleaseSmall;
 

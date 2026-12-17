@@ -8,6 +8,20 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **iOS: Zig-compiled objects carry the app's iOS 17.0 floor.** The generated
+  `ios/build.zig` and `ios/build_device.zig` gave Zig no minimum OS version, so
+  Zig 0.17 stamped its own default, iOS 18.0, on the objects it compiles
+  (`driver_tab_ios.o`, `enif_keepalive.o` and other C objects). A 17.0 app's
+  link then warned "object file … was built for newer 'iOS-simulator' version
+  (18.0) than being linked (17.0)" on every native build (MOB-201, found
+  building against the iOS 27.3 SDK for the iPhone Duo simulator). Both build
+  files now set `.os_version_min` to 17.0 on their Zig target. Existing apps
+  add `.os_version_min = .{ .semver = .{ .major = 17, .minor = 0, .patch = 0 } },`
+  to the `b.resolveTargetQuery(.{ ... })` at the top of `build()` in both files.
+
 ## [0.6.30] - 2026-12-17
 
 ### Fixed

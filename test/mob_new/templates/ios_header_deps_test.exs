@@ -143,10 +143,12 @@ defmodule MobNew.Templates.IosHeaderDepsTest do
   """
 
   for {template, sdk} <- [{"build.zig", "iphonesimulator"}, {"build_device.zig", "iphoneos"}] do
-    @tag skip:
-           if(not File.exists?(@mob_dev_toolchain),
-             do: "no mob_dev checkout at #{@mob_dev_toolchain} (set MOB_DEV_DIR)"
-           )
+    # Only when missing: a test tag, even `skip: nil`, overrides the module's
+    # skip (no zig / no Xcode).
+    unless File.exists?(@mob_dev_toolchain) do
+      @tag skip: "no mob_dev checkout at #{@mob_dev_toolchain} (set MOB_DEV_DIR)"
+    end
+
     test "#{template}: the SDK's defines compile the gated Swift and ObjC in, a faked 26.5 SDK's compile them out",
          ctx do
       toolchain = load_mob_dev_toolchain()

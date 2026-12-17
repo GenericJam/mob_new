@@ -34,7 +34,9 @@ import org.junit.Test
  * outlive the Activity, so a recreated one shows the same screen and must show
  * it as the user left it: list positions, uncontrolled text, focus.
  * StateRestorationTester disposes the composition and builds it again from the
- * saved instance state, as a recreate does.
+ * saved instance state. It runs no Activity lifecycle callbacks, so the list
+ * tests call releaseCompositionState() themselves the way onCreate does; the
+ * real recreate (fold, split, locale change) was verified on a foldable AVD.
  */
 class ActivityRecreateStateTest {
     @get:Rule

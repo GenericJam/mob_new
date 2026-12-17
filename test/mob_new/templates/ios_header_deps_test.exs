@@ -13,6 +13,11 @@ defmodule MobNew.Templates.IosHeaderDepsTest do
   # stamped its own default minimum (18.0 with Zig 0.17) on the objects it
   # compiles itself, so the link of a 17.0 app warned that they were "built
   # for newer 'iOS-simulator' version (18.0) than being linked (17.0)".
+  #
+  # And the iOS SDK gates (MOB-201): mob_dev passes -Dios_sdk_defines with one
+  # MOB_IOS_SDK_<MAJOR>_<MINOR> per gate the build's SDK meets, and the build
+  # files put -D<name> on every Swift and ObjC compile, so mob's code for API
+  # an older SDK lacks compiles only against an SDK that has it.
   use ExUnit.Case, async: true
 
   alias MobNew.ProjectGenerator
@@ -25,6 +30,14 @@ defmodule MobNew.Templates.IosHeaderDepsTest do
 
   # A cold zig cache (CI) compiles compiler_rt for each target first.
   @moduletag timeout: :timer.minutes(5)
+
+  # mob_dev computes the SDK defines (MobDev.Toolchain, a self-contained
+  # module); the effect test loads it from the mob_dev checkout the other
+  # local-path tests use.
+  @mob_dev_toolchain Path.join(
+                       System.get_env("MOB_DEV_DIR") || Path.expand("../mob_dev"),
+                       "lib/mob_dev/toolchain.ex"
+                     )
 
   @node_h """
   #import <Foundation/Foundation.h>
@@ -78,6 +91,132 @@ defmodule MobNew.Templates.IosHeaderDepsTest do
     end
   end
 
+  # mob's three ObjC files, AppDelegate, beam_main and a plugin's ObjC NIF.
+  @objc_sources ~w(AppDelegate.m MobNode.m beam_main.m mob_beam.m mob_nif.m probe_nif.m)
+
+  for {template, sdk} <- [{"build.zig", "iphonesimulator"}, {"build_device.zig", "iphoneos"}] do
+    test "#{template}: ios_sdk_defines reaches swiftc and every ObjC compile", ctx do
+      plugin_nif = Path.join(ctx.tmp, "stubs/src/probe_nif.m")
+      File.write!(plugin_nif, "int probe_nif_stub(void) { return 0; }\n")
+      plugin = ["-Dplugin_c_nifs=#{plugin_nif}"]
+
+      defines = ["-Dios_sdk_defines=MOB_IOS_SDK_27_1,MOB_IOS_SDK_99_0" | plugin]
+      calls = build(ctx, unquote(template), unquote(sdk), "defines", "objects", defines)
+      {swift, objc} = swift_and_objc_compiles(calls)
+      assert objc_sources(objc) == @objc_sources
+
+      for call <- [swift | objc] do
+        assert "-DMOB_IOS_SDK_27_1" in call and "-DMOB_IOS_SDK_99_0" in call,
+               "missing an SDK define: #{Enum.join(call, " ")}"
+      end
+
+      calls = build(ctx, unquote(template), unquote(sdk), "no-defines", "objects", plugin)
+      {swift, objc} = swift_and_objc_compiles(calls)
+      assert objc_sources(objc) == @objc_sources
+
+      for call <- [swift | objc] do
+        refute Enum.any?(call, &String.starts_with?(&1, "-DMOB_IOS_SDK_")), Enum.join(call, " ")
+      end
+    end
+  end
+
+  # The probes reference UIHingeInteraction, which the iOS 27.1 SDK adds:
+  # without the define they compile on any SDK, with it only on 27.1+.
+  @swift_probe """
+  import UIKit
+  #if MOB_IOS_SDK_27_1
+  @available(iOS 27.1, *)
+  public func mobSdkProbeHinge() -> AnyClass { UIHingeInteraction.self }
+  @_cdecl("mob_swift_probe_27_1") public func mobSwiftProbeIn() -> Int32 { 1 }
+  #else
+  @_cdecl("mob_swift_probe_fallback") public func mobSwiftProbeOut() -> Int32 { 0 }
+  #endif
+  """
+
+  @objc_probe """
+  #import <UIKit/UIKit.h>
+  #ifdef MOB_IOS_SDK_27_1
+  API_AVAILABLE(ios(27.1)) Class mob_objc_probe_27_1(void) { return [UIHingeInteraction class]; }
+  #else
+  int mob_objc_probe_fallback(void) { return 0; }
+  #endif
+  """
+
+  for {template, sdk} <- [{"build.zig", "iphonesimulator"}, {"build_device.zig", "iphoneos"}] do
+    @tag skip:
+           if(not File.exists?(@mob_dev_toolchain),
+             do: "no mob_dev checkout at #{@mob_dev_toolchain} (set MOB_DEV_DIR)"
+           )
+    test "#{template}: the SDK's defines compile the gated Swift and ObjC in, a faked 26.5 SDK's compile them out",
+         ctx do
+      toolchain = load_mob_dev_toolchain()
+      File.write!(Path.join(ctx.stubs.mob, "ios/MobSdkProbe.swift"), @swift_probe)
+      File.write!(Path.join(ctx.stubs.mob, "ios/mob_nif.m"), @objc_probe)
+
+      {sdkroot, 0} = System.cmd("xcrun", ["--sdk", unquote(sdk), "--show-sdk-path"])
+      # What mob_dev's NativeBuild reads for the -Dsdkroot it passes.
+      {:ok, real} = toolchain.ios_sdk_version(String.trim(sdkroot))
+      {:ok, faked} = toolchain.parse_sdk_version("26.5\n")
+
+      for {run, version} <- [{"real", real}, {"faked", faked}] do
+        defines = toolchain.ios_sdk_defines(version)
+        gated? = "MOB_IOS_SDK_27_1" in defines
+        assert gated? == version >= {27, 1, 0}
+        arg = "-Dios_sdk_defines=#{Enum.join(defines, ",")}"
+        build(ctx, unquote(template), unquote(sdk), run, "objects", [arg])
+        out = Path.join(ctx.tmp, "zig-out-#{unquote(template)}")
+        label = "SDK #{toolchain.format_version(version)}"
+
+        for {object, prefix} <- [
+              {"swift_mob.o", "mob_swift_probe"},
+              {"mob_nif.o", "mob_objc_probe"}
+            ] do
+          symbols = defined_and_undefined_symbols(Path.join(out, object))
+
+          assert "_#{prefix}_27_1" in symbols == gated?,
+                 "#{object} (#{label}): gated branch compiled #{if gated?, do: "out", else: "in"}"
+
+          assert "_OBJC_CLASS_$_UIHingeInteraction" in symbols == gated?
+          assert "_#{prefix}_fallback" in symbols != gated?
+        end
+      end
+    end
+  end
+
+  # Not a module literal: mob_new doesn't depend on mob_dev, so the compiler
+  # can't see the module this loads.
+  defp load_mob_dev_toolchain do
+    toolchain = Module.concat(MobDev, Toolchain)
+    unless Code.ensure_loaded?(toolchain), do: Code.require_file(@mob_dev_toolchain)
+
+    assert function_exported?(toolchain, :ios_sdk_defines, 1),
+           "#{@mob_dev_toolchain} predates MOB-201 (no ios_sdk_defines/1)"
+
+    toolchain
+  end
+
+  defp defined_and_undefined_symbols(object) do
+    {out, 0} = System.cmd("nm", ["-j", object])
+    String.split(out, "\n", trim: true)
+  end
+
+  defp objc_sources(objc) do
+    objc
+    |> Enum.map(
+      &(&1
+        |> Enum.drop_while(fn arg -> arg != "-c" end)
+        |> Enum.at(1)
+        |> Path.basename())
+    )
+    |> Enum.sort()
+  end
+
+  # The swiftc compile and the `xcrun cc` (ObjC) compiles among the xcrun calls.
+  defp swift_and_objc_compiles(calls) do
+    [swift] = Enum.filter(compile_calls(calls), &("swiftc" in &1))
+    {swift, Enum.filter(calls, &("cc" in &1))}
+  end
+
   # The version in swiftc's `-target arm64-apple-ios<version>[-simulator]`.
   defp swift_target_floor(calls) do
     [swiftc] = Enum.filter(calls, &("swiftc" in &1))
@@ -104,7 +243,7 @@ defmodule MobNew.Templates.IosHeaderDepsTest do
 
   # Runs `zig build <step>` (one zig cache per template, shared by the test's
   # builds) and returns each xcrun call's arguments.
-  defp build(ctx, template, sdk, run, step \\ "binary") do
+  defp build(ctx, template, sdk, run, step \\ "binary", extra \\ []) do
     s = ctx.stubs
     ios = Path.join(ctx.project, "ios")
     # One file per xcrun call: zig runs them in parallel.
@@ -136,7 +275,7 @@ defmodule MobNew.Templates.IosHeaderDepsTest do
         Path.join(ctx.tmp, "zig-cache-#{template}"),
         "--prefix",
         Path.join(ctx.tmp, "zig-out-#{template}")
-      ] ++ device_args
+      ] ++ device_args ++ extra
 
     {out, status} =
       System.cmd("zig", args,

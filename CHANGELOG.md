@@ -10,6 +10,47 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+### Added
+- **iOS: the build files apply mob_dev's iOS SDK defines.** Generated
+  `ios/build.zig` and `ios/build_device.zig` take `-Dios_sdk_defines`, a
+  comma-separated list mob_dev computes from the version of the SDK the build
+  compiles against (`MOB_IOS_SDK_27_1` on an iOS 27.1+ SDK), and pass
+  `-D<name>` to the Swift compile and every ObjC compile (mob's, the app's
+  and plugin ObjC NIFs). mob's code for iPhone Duo API is written under
+  `#if MOB_IOS_SDK_27_1`, so it compiles only against an SDK that declares
+  that API, and mob still builds with Xcode 27.0 and 26.x (MOB-201). Without
+  a mob_dev that passes the option it defaults to empty. Existing apps keep
+  building without these edits, with that code compiled out, and mob_dev
+  warns. To take the defines, make these edits in **both** files:
+  1. After the other `b.option(...)` lines at the top of `build()`, add:
+     ```zig
+     const ios_sdk_defines = b.option([]const u8, "ios_sdk_defines", "Comma-separated iOS SDK gate names (MOB_IOS_SDK_<MAJOR>_<MINOR>), -D on the Swift and ObjC compiles; empty if none") orelse "";
+     const sdk_defines = sdkDefineFlags(b, ios_sdk_defines);
+     ```
+  2. After `swift_run.addArgs(&.{ "-parse-as-library", "-wmo" });`, add
+     `swift_run.addArgs(sdk_defines);`.
+  3. In `const ObjcObjectOptions = struct { ... }`, add the field
+     `sdk_defines: []const []const u8,`.
+  4. In `fn addObjcObject`, after
+     `for (opts.extra_flags) |flag| run.addArg(flag);`, add
+     `run.addArgs(opts.sdk_defines);`.
+  5. In every `addObjcObject(b, .{ ... })` call (the loop over `objc_specs`
+     and, if present, the plugin ObjC NIF branch under `plugin_c_nifs`), add
+     `.sdk_defines = sdk_defines,`.
+  6. At file level, add:
+     ```zig
+     // -D<name> for each name in the comma-separated ios_sdk_defines option.
+     fn sdkDefineFlags(b: *std.Build, names: []const u8) []const []const u8 {
+         var flags = std.ArrayList([]const u8).empty;
+         var it = std.mem.splitScalar(u8, names, ',');
+         while (it.next()) |name| {
+             if (name.len == 0) continue;
+             flags.append(b.allocator, b.fmt("-D{s}", .{name})) catch @panic("OOM");
+         }
+         return flags.items;
+     }
+     ```
+
 ### Fixed
 - **iOS: Zig-compiled objects carry the app's iOS 17.0 floor.** The generated
   `ios/build.zig` and `ios/build_device.zig` gave Zig no minimum OS version, so

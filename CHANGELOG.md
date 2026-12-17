@@ -39,11 +39,13 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
      `.sdk_defines = sdk_defines,`.
   6. At file level, add:
      ```zig
-     // -D<name> for each name in the comma-separated ios_sdk_defines option.
+     // -D<name> for each name in the comma-separated ios_sdk_defines option,
+     // whitespace around a name trimmed.
      fn sdkDefineFlags(b: *std.Build, names: []const u8) []const []const u8 {
          var flags = std.ArrayList([]const u8).empty;
          var it = std.mem.splitScalar(u8, names, ',');
-         while (it.next()) |name| {
+         while (it.next()) |entry| {
+             const name = std.mem.trim(u8, entry, " \t\r\n");
              if (name.len == 0) continue;
              flags.append(b.allocator, b.fmt("-D{s}", .{name})) catch @panic("OOM");
          }

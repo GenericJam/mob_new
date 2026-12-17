@@ -100,7 +100,7 @@ defmodule MobNew.Templates.IosHeaderDepsTest do
       File.write!(plugin_nif, "int probe_nif_stub(void) { return 0; }\n")
       plugin = ["-Dplugin_c_nifs=#{plugin_nif}"]
 
-      defines = ["-Dios_sdk_defines=MOB_IOS_SDK_27_1,MOB_IOS_SDK_99_0" | plugin]
+      defines = ["-Dios_sdk_defines=MOB_IOS_SDK_27_1, MOB_IOS_SDK_99_0 ,," | plugin]
       calls = build(ctx, unquote(template), unquote(sdk), "defines", "objects", defines)
       {swift, objc} = swift_and_objc_compiles(calls)
       assert objc_sources(objc) == @objc_sources
@@ -142,6 +142,16 @@ defmodule MobNew.Templates.IosHeaderDepsTest do
   #endif
   """
 
+  # Whether the selected Xcode's `sdk` is iOS 27.1 or later, read at compile
+  # time for the skip below (nil without xcrun: the module is skipped then).
+  sdk_has_27_1? = fn sdk ->
+    with xcrun when xcrun != nil <- System.find_executable("xcrun"),
+         {out, 0} <- System.cmd(xcrun, ["--sdk", sdk, "--show-sdk-version"]) do
+      [major, minor | _] = out |> String.trim() |> String.split(".") |> Kernel.++(["0"])
+      {String.to_integer(major), String.to_integer(minor)} >= {27, 1}
+    end
+  end
+
   for {template, sdk} <- [{"build.zig", "iphonesimulator"}, {"build_device.zig", "iphoneos"}] do
     # Only when missing: a test tag, even `skip: nil`, overrides the module's
     # skip (no zig / no Xcode).
@@ -149,39 +159,51 @@ defmodule MobNew.Templates.IosHeaderDepsTest do
       @tag skip: "no mob_dev checkout at #{@mob_dev_toolchain} (set MOB_DEV_DIR)"
     end
 
-    test "#{template}: the SDK's defines compile the gated Swift and ObjC in, a faked 26.5 SDK's compile them out",
-         ctx do
+    test "#{template}: a faked 26.5 SDK's defines compile the gated Swift and ObjC out", ctx do
       toolchain = load_mob_dev_toolchain()
-      File.write!(Path.join(ctx.stubs.mob, "ios/MobSdkProbe.swift"), @swift_probe)
-      File.write!(Path.join(ctx.stubs.mob, "ios/mob_nif.m"), @objc_probe)
+      {:ok, faked} = toolchain.parse_sdk_version("26.5\n")
+      defines = toolchain.ios_sdk_defines(faked)
+      assert defines == []
+      assert_probes(ctx, unquote(template), unquote(sdk), "faked", defines, false)
+    end
 
+    cond do
+      not File.exists?(@mob_dev_toolchain) ->
+        @tag skip: "no mob_dev checkout at #{@mob_dev_toolchain} (set MOB_DEV_DIR)"
+
+      sdk_has_27_1?.(sdk) == false ->
+        @tag skip: "the selected Xcode's #{sdk} SDK is older than iOS 27.1, which the probes need"
+
+      true ->
+        :ok
+    end
+
+    test "#{template}: the real 27.1+ SDK's defines compile the gated Swift and ObjC in", ctx do
+      toolchain = load_mob_dev_toolchain()
       {sdkroot, 0} = System.cmd("xcrun", ["--sdk", unquote(sdk), "--show-sdk-path"])
       # What mob_dev's NativeBuild reads for the -Dsdkroot it passes.
       {:ok, real} = toolchain.ios_sdk_version(String.trim(sdkroot))
-      {:ok, faked} = toolchain.parse_sdk_version("26.5\n")
+      defines = toolchain.ios_sdk_defines(real)
+      assert "MOB_IOS_SDK_27_1" in defines, "SDK #{toolchain.format_version(real)}"
+      assert_probes(ctx, unquote(template), unquote(sdk), "real", defines, true)
+    end
+  end
 
-      for {run, version} <- [{"real", real}, {"faked", faked}] do
-        defines = toolchain.ios_sdk_defines(version)
-        gated? = "MOB_IOS_SDK_27_1" in defines
-        assert gated? == version >= {27, 1, 0}
-        arg = "-Dios_sdk_defines=#{Enum.join(defines, ",")}"
-        build(ctx, unquote(template), unquote(sdk), run, "objects", [arg])
-        out = Path.join(ctx.tmp, "zig-out-#{unquote(template)}")
-        label = "SDK #{toolchain.format_version(version)}"
+  # Builds the probes with `defines` and checks which branch each object holds.
+  defp assert_probes(ctx, template, sdk, run, defines, gated?) do
+    File.write!(Path.join(ctx.stubs.mob, "ios/MobSdkProbe.swift"), @swift_probe)
+    File.write!(Path.join(ctx.stubs.mob, "ios/mob_nif.m"), @objc_probe)
+    build(ctx, template, sdk, run, "objects", ["-Dios_sdk_defines=#{Enum.join(defines, ",")}"])
+    out = Path.join(ctx.tmp, "zig-out-#{template}")
 
-        for {object, prefix} <- [
-              {"swift_mob.o", "mob_swift_probe"},
-              {"mob_nif.o", "mob_objc_probe"}
-            ] do
-          symbols = defined_and_undefined_symbols(Path.join(out, object))
+    for {object, prefix} <- [{"swift_mob.o", "mob_swift_probe"}, {"mob_nif.o", "mob_objc_probe"}] do
+      symbols = defined_and_undefined_symbols(Path.join(out, object))
 
-          assert "_#{prefix}_27_1" in symbols == gated?,
-                 "#{object} (#{label}): gated branch compiled #{if gated?, do: "out", else: "in"}"
+      assert "_#{prefix}_27_1" in symbols == gated?,
+             "#{object} (#{run}): gated branch compiled #{if gated?, do: "out", else: "in"}"
 
-          assert "_OBJC_CLASS_$_UIHingeInteraction" in symbols == gated?
-          assert "_#{prefix}_fallback" in symbols != gated?
-        end
-      end
+      assert "_OBJC_CLASS_$_UIHingeInteraction" in symbols == gated?
+      assert "_#{prefix}_fallback" in symbols != gated?
     end
   end
 

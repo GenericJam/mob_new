@@ -8,6 +8,11 @@ defmodule MobNew.Templates.IosHeaderDepsTest do
   # This runs each generated build file for real, with the real compilers and
   # a faked link, edits a mob header between builds and checks which steps
   # zig reran.
+  #
+  # The same harness checks the iOS floor of every object (MOB-201): Zig
+  # stamped its own default minimum (18.0 with Zig 0.17) on the objects it
+  # compiles itself, so the link of a 17.0 app warned that they were "built
+  # for newer 'iOS-simulator' version (18.0) than being linked (17.0)".
   use ExUnit.Case, async: true
 
   alias MobNew.ProjectGenerator
@@ -58,6 +63,36 @@ defmodule MobNew.Templates.IosHeaderDepsTest do
     end
   end
 
+  for {template, sdk} <- [{"build.zig", "iphonesimulator"}, {"build_device.zig", "iphoneos"}] do
+    test "#{template}: every object carries the app's iOS floor", ctx do
+      calls = build(ctx, unquote(template), unquote(sdk), "floor", "objects")
+      floor = swift_target_floor(calls)
+      out = Path.join(ctx.tmp, "zig-out-#{unquote(template)}")
+      objects = Path.wildcard(Path.join(out, "**/*.o"))
+      assert "driver_tab_ios.o" in Enum.map(objects, &Path.basename/1)
+
+      for object <- objects do
+        assert object_minos(object) == floor,
+               "#{Path.basename(object)} is built for iOS #{object_minos(object)}, the app's floor is #{floor}"
+      end
+    end
+  end
+
+  # The version in swiftc's `-target arm64-apple-ios<version>[-simulator]`.
+  defp swift_target_floor(calls) do
+    [swiftc] = Enum.filter(calls, &("swiftc" in &1))
+    target = swiftc |> Enum.drop_while(&(&1 != "-target")) |> Enum.at(1)
+    [_, version] = Regex.run(Regex.compile!("^arm64-apple-ios([0-9.]+)"), target)
+    version
+  end
+
+  # LC_BUILD_VERSION's `minos` of a Mach-O object.
+  defp object_minos(object) do
+    {out, 0} = System.cmd("otool", ["-l", object])
+    [_, version] = Regex.run(Regex.compile!("cmd LC_BUILD_VERSION.*?minos ([0-9.]+)", "s"), out)
+    version
+  end
+
   defp compiled?(calls, source) do
     Enum.any?(compile_calls(calls), fn call -> Enum.any?(call, &(Path.basename(&1) == source)) end)
   end
@@ -67,9 +102,9 @@ defmodule MobNew.Templates.IosHeaderDepsTest do
   # Every xcrun call except the (faked) link.
   defp compile_calls(calls), do: Enum.reject(calls, &("-dead_strip" in &1))
 
-  # Runs `zig build binary` (one zig cache per template, shared by the test's
+  # Runs `zig build <step>` (one zig cache per template, shared by the test's
   # builds) and returns each xcrun call's arguments.
-  defp build(ctx, template, sdk, run) do
+  defp build(ctx, template, sdk, run, step \\ "binary") do
     s = ctx.stubs
     ios = Path.join(ctx.project, "ios")
     # One file per xcrun call: zig runs them in parallel.
@@ -88,7 +123,7 @@ defmodule MobNew.Templates.IosHeaderDepsTest do
         "build",
         "--build-file",
         Path.join(ios, template),
-        "binary",
+        step,
         "-Dmob_dir=#{s.mob}",
         "-Dotp_root=#{s.otp}",
         "-Derts_vsn=erts-0",

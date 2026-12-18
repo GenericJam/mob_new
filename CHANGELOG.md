@@ -8,7 +8,11 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
-## [Unreleased]
+## [0.6.32] - 2026-12-18
+
+### Changed
+- **New apps require mob `~> 0.9.45`,** the release that adds
+  `<Arrangement>` and `:reserved_regions`.
 
 ### Added
 - **Android: `<Arrangement>` (mob MOB-203).** A new
@@ -18,9 +22,11 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   `assigns.size_class` reports, 600dp / 480dp) picks side by side or stacked,
   and the arrangement's own shape decides only when both are regular; compact
   in both shows the primary view only, and `overlay` layers the primary over
-  the secondary. Its rule is unit-tested by
-  `android/app/src/test/java/MobArrangementTest.kt`. Needs the mob release
-  that adds `<Arrangement>`. Without these edits an existing app draws
+  the secondary. `automatic` lays out like `split`, and an `axes` that rules
+  out the direction picked shows the primary view only. Its rule is
+  unit-tested by
+  `android/app/src/test/java/MobArrangementTest.kt`. Needs mob 0.9.45 or
+  later. Without these edits an existing app draws
   nothing for an arrangement on Android. To add it to an existing app:
   1. Copy `MobArrangement.kt` and `MobArrangementTest.kt` from a newly
      generated app (`mix mob.new tmp_app`) into the same directories of your

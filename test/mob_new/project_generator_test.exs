@@ -351,7 +351,8 @@ defmodule MobNew.ProjectGeneratorTest do
       # envelope (MOB-316) and the private dist cookie (MOB-49).
       # 0.9.42 re-reads Android insets after a rotation, which the template's
       # MainActivity relies on (#155); 0.9.40 exports mob_deliver_alert_answer.
-      assert content =~ ~s({:mob,     "~> 0.9.42"})
+      # 0.9.45 adds <Arrangement>, which the generated MobArrangement.kt renders.
+      assert content =~ ~s({:mob,     "~> 0.9.45"})
       # mob_dev 0.7.44 passes the iOS SDK defines the build files apply
       # (MOB-201); 0.7.41 fixes `mix mob.install` on Windows (mob #306).
       assert content =~ ~s({:mob_dev, "~> 0.7.44", only: :dev, runtime: false})

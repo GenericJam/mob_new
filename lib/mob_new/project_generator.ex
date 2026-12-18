@@ -1360,10 +1360,12 @@ defmodule MobNew.ProjectGenerator do
 
       {mob_dep, mob_dev_dep, mob_mishka_dep, mob_dir}
     else
-      # Floor at 0.9.42, not "~> 0.9". Generated code depends on a specific
+      # Floor at 0.9.45, not "~> 0.9". Generated code depends on a specific
       # mob, and each dependency fails late and confusingly under a looser
       # constraint:
       #
+      #   * MobArrangement.kt renders the `:arrangement` node, which mob adds
+      #     in 0.9.45 (MOB-203), with :reserved_regions (MOB-202).
       #   * MainActivity reports a rotation below API 30 after layout so the
       #     screens re-read their insets; mob re-reads Android insets on a
       #     configuration change from 0.9.42 (mob_new #155). On 0.9.41 a
@@ -1436,7 +1438,7 @@ defmodule MobNew.ProjectGenerator do
       #     Box accessibility props are validated and encoded from 0.7.32.
       #
       # `~>` still allows the whole 0.9.x line above the floor.
-      mob_dep = ~s({:mob,     "~> 0.9.42"})
+      mob_dep = ~s({:mob,     "~> 0.9.45"})
       # mob_dev 0.7.44 passes the iOS SDK defines (`-Dios_sdk_defines`) the
       # generated ios/build.zig and build_device.zig apply (MOB-201); an older
       # one passes none, so code gated on a newer SDK is compiled out with no

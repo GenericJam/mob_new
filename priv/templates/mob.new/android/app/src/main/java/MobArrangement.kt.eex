@@ -1,0 +1,105 @@
+package <%= java_package %>
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+
+// `<Arrangement>` on Android (mob MOB-203): two views, children[0] the primary
+// and children[1] the secondary. Android has no counterpart to Apple's
+// ArrangementView, so this follows the rule Apple's view was seen to follow on
+// the iOS 27.3 simulator with no fold (mob's
+// decisions/2026-10-01-fold-aware-layouts.md, decision 2), the same rule iOS
+// uses before 27.1:
+//
+// - overlay: the primary over the secondary, both filling the arrangement;
+// - split (and automatic, which behaves as split): the window's size class
+//   picks the direction. Regular in both: side by side when the arrangement
+//   is wider than it is tall, stacked otherwise (a square stacks). Regular
+//   width only: side by side. Regular height only: stacked. Compact in both:
+//   the primary view only. When `axes` rules out the direction picked, the
+//   primary view only; it never falls back to the other direction.
+//
+// Each view of a split gets an equal half, its content at the half's top start
+// corner. The size class is the one `assigns.size_class` reports: the
+// activity's Configuration.screenWidthDp / screenHeightDp against 600dp and
+// 480dp (mob's android/jni/mob_nif.zig, readSizeClass).
+
+internal enum class MobArrangementMode { SIDE_BY_SIDE, STACKED, PRIMARY_ONLY, OVERLAY }
+
+/** mob's size-class breakpoints: regular from 600dp wide, from 480dp tall. */
+internal const val MOB_REGULAR_WIDTH_DP = 600
+internal const val MOB_REGULAR_HEIGHT_DP = 480
+
+/**
+ * Where the two views of an arrangement `widthDp` × `heightDp` go. `style` and
+ * `axes` are the renderer's strings; null `axes` is both.
+ */
+internal fun mobArrangementMode(
+    style: String?,
+    axes: String?,
+    widthDp: Float,
+    heightDp: Float,
+    horizontalRegular: Boolean,
+    verticalRegular: Boolean,
+): MobArrangementMode {
+    if (style == "overlay") return MobArrangementMode.OVERLAY
+    val sideBySide = when {
+        horizontalRegular && verticalRegular -> widthDp > heightDp
+        horizontalRegular -> true
+        verticalRegular -> false
+        else -> return MobArrangementMode.PRIMARY_ONLY
+    }
+    return if (sideBySide) {
+        if (axes == null || axes == "horizontal" || axes == "both") MobArrangementMode.SIDE_BY_SIDE
+        else MobArrangementMode.PRIMARY_ONLY
+    } else {
+        if (axes == null || axes == "vertical" || axes == "both") MobArrangementMode.STACKED
+        else MobArrangementMode.PRIMARY_ONLY
+    }
+}
+
+/**
+ * Fills the space it is offered, as Apple's view does. The primary is always
+ * the first child at the same place in the composition, so it keeps its state
+ * across every change of mode; the secondary leaves the composition while
+ * only the primary shows.
+ */
+@Composable
+internal fun MobArrangement(node: MobNode, modifier: Modifier) {
+    // Mob.Renderer sends exactly two children.
+    val primary = node.children.getOrNull(0)
+    val secondary = node.children.getOrNull(1)
+    if (primary == null || secondary == null) return
+
+    val cfg = LocalConfiguration.current
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val mode = mobArrangementMode(
+            style = node.props["style"] as? String,
+            axes = node.props["axes"] as? String,
+            widthDp = maxWidth.value,
+            heightDp = maxHeight.value,
+            horizontalRegular = cfg.screenWidthDp >= MOB_REGULAR_WIDTH_DP,
+            verticalRegular = cfg.screenHeightDp >= MOB_REGULAR_HEIGHT_DP,
+        )
+        val paneWidth = if (mode == MobArrangementMode.SIDE_BY_SIDE) maxWidth / 2 else maxWidth
+        val paneHeight = if (mode == MobArrangementMode.STACKED) maxHeight / 2 else maxHeight
+
+        // zIndex puts the primary over the secondary in an overlay; a split
+        // never overlaps them.
+        Box(modifier = Modifier.size(paneWidth, paneHeight).zIndex(1f)) { RenderNode(primary) }
+        if (mode != MobArrangementMode.PRIMARY_ONLY) {
+            // `offset` follows the layout direction, so right to left the
+            // secondary goes to the left, as a SwiftUI HStack puts it.
+            val x = if (mode == MobArrangementMode.SIDE_BY_SIDE) paneWidth else 0.dp
+            val y = if (mode == MobArrangementMode.STACKED) paneHeight else 0.dp
+            Box(modifier = Modifier.offset(x, y).size(paneWidth, paneHeight)) { RenderNode(secondary) }
+        }
+    }
+}

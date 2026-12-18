@@ -5145,6 +5145,7 @@ private fun RenderNodeInner(node: MobNode, modifier: Modifier) {
         "gpu_view"       -> MobGpuView(node, m)
         "sheet"          -> MobSheetSlot(node) { state -> MobSheet(node, state) }
         "anchored"       -> MobAnchored(node, m)
+        "arrangement"    -> MobArrangement(node, m)
     }
 }
 

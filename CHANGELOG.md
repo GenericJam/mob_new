@@ -8,6 +8,31 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Android: `<Arrangement>` (mob MOB-203).** A new
+  `android/app/src/main/java/MobArrangement.kt` renders mob's `:arrangement`
+  node, two views (primary, then secondary) laid out by the rule Apple's
+  `ArrangementView` follows with no fold: the window's size class (the one
+  `assigns.size_class` reports, 600dp / 480dp) picks side by side or stacked,
+  and the arrangement's own shape decides only when both are regular; compact
+  in both shows the primary view only, and `overlay` layers the primary over
+  the secondary. Its rule is unit-tested by
+  `android/app/src/test/java/MobArrangementTest.kt`. Needs the mob release
+  that adds `<Arrangement>`. Without these edits an existing app draws
+  nothing for an arrangement on Android. To add it to an existing app:
+  1. Copy `MobArrangement.kt` and `MobArrangementTest.kt` from a newly
+     generated app (`mix mob.new tmp_app`) into the same directories of your
+     app's `android/app/src/main/java/<package path>/` and
+     `android/app/src/test/java/<package path>/`, and change the first line
+     of each to your app's `package`.
+  2. In `MobBridge.kt`, in `RenderNodeInner`'s `when (node.type)`, after the
+     `"anchored" -> MobAnchored(node, m)` line, add:
+     ```kotlin
+     "arrangement"    -> MobArrangement(node, m)
+     ```
+
 ## [0.6.31] - 2026-12-17
 
 ### Changed

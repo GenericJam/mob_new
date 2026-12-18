@@ -1,0 +1,87 @@
+package <%= java_package %>
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/**
+ * The `<Arrangement>` fallback's rule (MobArrangement.kt), case by case: the
+ * same table mob's iOS fallback is tested against
+ * (test/native/arrangement_layout_test.swift), which is what Apple's view did
+ * on the iOS 27.3 simulator.
+ */
+class MobArrangementTest {
+
+    private fun mode(
+        style: String? = "split",
+        axes: String? = null,
+        width: Float,
+        height: Float,
+        regular: Pair<Boolean, Boolean>,
+    ) = mobArrangementMode(style, axes, width, height, regular.first, regular.second)
+
+    private val regularRegular = true to true
+    private val regularCompact = true to false
+    private val compactRegular = false to true
+    private val compactCompact = false to false
+
+    @Test
+    fun regularInBothPicksByTheArrangementsShapeAndASquareStacks() {
+        assertEquals(MobArrangementMode.SIDE_BY_SIDE, mode(width = 600f, height = 400f, regular = regularRegular))
+        assertEquals(MobArrangementMode.STACKED, mode(width = 400f, height = 600f, regular = regularRegular))
+        assertEquals(MobArrangementMode.STACKED, mode(width = 400f, height = 400f, regular = regularRegular))
+        assertEquals(MobArrangementMode.SIDE_BY_SIDE, mode(width = 401f, height = 400f, regular = regularRegular))
+    }
+
+    @Test
+    fun oneRegularAxisPicksThatDirectionWhateverTheShape() {
+        assertEquals(MobArrangementMode.SIDE_BY_SIDE, mode(width = 400f, height = 600f, regular = regularCompact))
+        assertEquals(MobArrangementMode.STACKED, mode(width = 600f, height = 400f, regular = compactRegular))
+    }
+
+    @Test
+    fun compactInBothShowsThePrimaryOnly() {
+        assertEquals(MobArrangementMode.PRIMARY_ONLY, mode(width = 800f, height = 360f, regular = compactCompact))
+    }
+
+    @Test
+    fun automaticIsSplit() {
+        assertEquals(
+            MobArrangementMode.SIDE_BY_SIDE,
+            mode(style = "automatic", width = 600f, height = 400f, regular = regularRegular)
+        )
+    }
+
+    @Test
+    fun axesRulingOutTheDirectionShowThePrimaryOnlyAndNeverFallBack() {
+        assertEquals(
+            MobArrangementMode.PRIMARY_ONLY,
+            mode(axes = "vertical", width = 600f, height = 400f, regular = regularRegular)
+        )
+        assertEquals(
+            MobArrangementMode.PRIMARY_ONLY,
+            mode(axes = "horizontal", width = 600f, height = 400f, regular = compactRegular)
+        )
+        assertEquals(
+            MobArrangementMode.SIDE_BY_SIDE,
+            mode(axes = "horizontal", width = 600f, height = 400f, regular = regularRegular)
+        )
+        assertEquals(
+            MobArrangementMode.STACKED,
+            mode(axes = "vertical", width = 600f, height = 400f, regular = compactRegular)
+        )
+        assertEquals(
+            MobArrangementMode.SIDE_BY_SIDE,
+            mode(axes = "both", width = 600f, height = 400f, regular = regularRegular)
+        )
+    }
+
+    @Test
+    fun overlayLayersWhateverTheSizeClass() {
+        for (regular in listOf(regularRegular, compactCompact)) {
+            assertEquals(
+                MobArrangementMode.OVERLAY,
+                mode(style = "overlay", axes = "horizontal", width = 600f, height = 400f, regular = regular)
+            )
+        }
+    }
+}

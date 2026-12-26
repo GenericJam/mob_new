@@ -8,7 +8,7 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
-## [Unreleased]
+## [0.6.33] - 2026-12-26
 
 ### Security
 - **Android: only the WebView's main-frame page can message the screen
@@ -36,8 +36,9 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   `allow-same-origin`) or on another origin. `window.mob.send` is
   unchanged. On an Android System WebView older than 83 there is no bridge
   at all (logged once); pages still load. The rule is unit-tested in
-  `MobWebViewLifecycleTest.kt`. mob makes iOS drop iframe messages too
-  (mob MOB-634). **Needs a native rebuild** (`mix mob.deploy --native`). Existing
+  `MobWebViewLifecycleTest.kt`. mob 0.9.46 makes iOS drop iframe messages too
+  (MOB-634): **for iOS, update to mob 0.9.46 or later** (`mix deps.update
+  mob`). **Needs a native rebuild** (`mix mob.deploy --native`). Existing
   apps keep the hole until they make these edits. If your app has no
   `MobWebViewLifecycle.kt` (generated before 0.6.25), first apply 0.6.25's
   WebView entry, which adds it and the `lifecycle` the steps below use; then:
@@ -130,7 +131,10 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   `<YourApp>.Showcase.Kit` (`gap/1` and `ios_side_insets/1`): copy
   `ios_side_insets/1` from the new app's `showcase/kit.ex` into yours, or the
   whole module if your app has none (`--blank` apps, apps from before the
-  showcase). `--blank` apps don't get the screen.
+  showcase). On Android, an app generated before 0.6.32 first needs 0.6.32's
+  `MobArrangement.kt` steps: without them a regular-width window draws
+  nothing for the screen's `<Arrangement>`. `--blank` apps don't get the
+  screen.
 
 ### Fixed
 - **iOS: the theme bar sat under iPhone Duo's camera and side status bar
@@ -140,7 +144,10 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   `safe_area.left` and `safe_area.right` in their root's `ios:` block
   (`Showcase.Kit.ios_side_insets/1`); Android's root already keeps clear of
   every system bar and cutout. The home screen's `:list` sits in a root
-  `Column` that carries them. Existing apps can make the same edits.
+  `Column` that carries them. Existing apps can make the same edits: copy
+  `ios_side_insets/1` into `showcase/kit.ex`, put `ios:
+  Kit.ios_side_insets(assigns)` on the gallery and component screens' roots,
+  and wrap the home screen's `:list` in a root `Column` that carries it.
 
 ## [0.6.32] - 2026-12-18
 

@@ -351,8 +351,9 @@ defmodule MobNew.ProjectGeneratorTest do
       # envelope (MOB-316) and the private dist cookie (MOB-49).
       # 0.9.42 re-reads Android insets after a rotation, which the template's
       # MainActivity relies on (#155); 0.9.40 exports mob_deliver_alert_answer.
-      # 0.9.45 adds <Arrangement>, which the generated MobArrangement.kt renders.
-      assert content =~ ~s({:mob,     "~> 0.9.45"})
+      # 0.9.45 adds <Arrangement>, which the generated MobArrangement.kt renders;
+      # 0.9.46 adds Mob.Hinge, which the generated DuoScreen subscribes to.
+      assert content =~ ~s({:mob,     "~> 0.9.46"})
       # mob_dev 0.7.44 passes the iOS SDK defines the build files apply
       # (MOB-201); 0.7.41 fixes `mix mob.install` on Windows (mob #306).
       assert content =~ ~s({:mob_dev, "~> 0.7.44", only: :dev, runtime: false})
@@ -3266,6 +3267,13 @@ defmodule MobNew.ProjectGeneratorTest do
       refute ProjectGenerator.blank_excluded?("/tmpl/lib/app_name/dice_screen.ex.eex", @root, [])
     end
 
+    test "skips a demo screen's test only when blank: true" do
+      test_path = "/tmpl/test/app_name/duo_screen_test.exs.eex"
+
+      assert ProjectGenerator.blank_excluded?(test_path, @root, blank: true)
+      refute ProjectGenerator.blank_excluded?(test_path, @root, [])
+    end
+
     test "keeps core files even when blank: true" do
       for core <- ~w(app home_screen repo) do
         refute ProjectGenerator.blank_excluded?(
@@ -3329,9 +3337,14 @@ defmodule MobNew.ProjectGeneratorTest do
       assert File.exists?(Path.join(lib, "repo.ex"))
 
       for demo <-
-            ~w(audio_screen dice_screen list_screen round storage_screen text_screen webview_screen) do
+            ~w(audio_screen dice_screen duo_screen list_screen round storage_screen text_screen
+               webview_screen) do
         refute File.exists?(Path.join(lib, "#{demo}.ex")), "#{demo}.ex must not be generated"
       end
+
+      # The Foldables demo's test would not compile without the screen.
+      refute File.exists?(Path.join(dir, "test/blank_app/duo_screen_test.exs"))
+      assert File.exists?(Path.join(dir, "test/blank_app/home_screen_test.exs"))
     end
 
     test "mix.exs drops the showcase plugins", %{tmp: tmp} do
@@ -3376,6 +3389,8 @@ defmodule MobNew.ProjectGeneratorTest do
     test "default (non-blank) still ships demo screens + plugins (regression guard)", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("full_app", tmp)
       assert File.exists?(Path.join(dir, "lib/full_app/dice_screen.ex"))
+      assert File.exists?(Path.join(dir, "lib/full_app/duo_screen.ex"))
+      assert File.exists?(Path.join(dir, "test/full_app/duo_screen_test.exs"))
       assert File.read!(Path.join(dir, "mix.exs")) =~ "mob_camera"
       assert File.read!(Path.join(dir, "mob.exs")) =~ ":mob_camera"
     end
@@ -3775,7 +3790,7 @@ defmodule MobNew.ProjectGeneratorTest do
     end
   end
 
-  # ── scaffolded Mob.ScreenCase test compiles against the real API ──────────────
+  # ── scaffolded Mob.ScreenCase tests pass against the real API ─────────────────
   #
   # The home-screen test scaffold (test/app_name/home_screen_test.exs.eex) does
   # `use Mob.ScreenCase` and calls mount_screen/3, render_info/2, assigns/1 and
@@ -3784,10 +3799,10 @@ defmodule MobNew.ProjectGeneratorTest do
   # content*, so a rename in mob (e.g. mount_screen → mount, assert_renderable →
   # assert_drawable) would slip through CI here while silently breaking the test
   # suite of every project `mix mob.new` generates. This test pins the contract:
-  # it generates a real native project and compiles it under MIX_ENV=test, which
-  # compiles test/ — including the scaffolded screen test — against the real
-  # Mob.ScreenCase. If the API drifts, the generated test fails to compile and
-  # this turns red.
+  # it generates a real native project and runs its test suite, so the
+  # scaffolded screen tests compile and pass against the real Mob.ScreenCase.
+  # (It used to only `mix compile` under MIX_ENV=test, which never compiles
+  # test/: a scaffolded test that did not compile passed here.)
   #
   # Tagged :integration to match the --python E2E test above (same gating, same
   # CI invocation): `mix deps.get` + a cold `mix compile` are slow and the
@@ -3816,7 +3831,7 @@ defmodule MobNew.ProjectGeneratorTest do
 
     @tag :integration
     @tag timeout: :timer.minutes(15)
-    test "generated home_screen_test.exs compiles against the real Mob.ScreenCase",
+    test "the generated screen tests pass against the real Mob.ScreenCase",
          %{tmp: tmp} do
       case mob_dir_with_screen_case() do
         nil ->
@@ -3847,6 +3862,8 @@ defmodule MobNew.ProjectGeneratorTest do
           assert File.exists?(scaffold),
                  "generator did not emit the scaffolded screen test at #{scaffold}"
 
+          assert File.exists?(Path.join(dir, "test/screen_e2e/duo_screen_test.exs"))
+
           mix = System.find_executable("mix") || flunk("mix not on PATH")
 
           {deps_out, deps_code} =
@@ -3855,9 +3872,6 @@ defmodule MobNew.ProjectGeneratorTest do
           assert deps_code == 0,
                  "deps.get failed for generated screen-case project:\n#{deps_out}"
 
-          # MIX_ENV=test compiles test/ too, so this exercises the scaffolded
-          # home_screen_test.exs against the real Mob.ScreenCase. A rename in
-          # mob's ScreenCase surface lands here as a compile error.
           {compile_out, compile_code} =
             System.cmd(mix, ["compile", "--warnings-as-errors"],
               cd: dir,
@@ -3866,8 +3880,20 @@ defmodule MobNew.ProjectGeneratorTest do
             )
 
           assert compile_code == 0,
-                 "generated project (incl. scaffolded Mob.ScreenCase test) failed " <>
-                   "to compile under MIX_ENV=test:\n#{compile_out}"
+                 "generated project failed to compile under MIX_ENV=test:\n#{compile_out}"
+
+          # `mix compile` never compiles test/, so only running the suite
+          # exercises the scaffolded tests (home, showcase, the Foldables
+          # demo's size class / reserved regions / hinge) against the real
+          # Mob.ScreenCase. A rename in its surface lands here.
+          {test_out, test_code} =
+            System.cmd(mix, ["test", "--warnings-as-errors"],
+              cd: dir,
+              env: [{"MIX_ENV", "test"}],
+              stderr_to_stdout: true
+            )
+
+          assert test_code == 0, "the generated project's tests failed:\n#{test_out}"
       end
     end
   end

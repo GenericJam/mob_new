@@ -1,0 +1,444 @@
+defmodule <%= module_name %>.DuoScreen do
+  @moduledoc """
+  A list and a detail that adapt to the window: the layout pattern for
+  foldables and large screens (iPhone Duo, iPad, Android foldables and
+  tablets).
+
+    * **Regular width** (Duo open, iPad, an unfolded Android foldable, a
+      tablet, a large iPhone in landscape): `<Arrangement>` shows the list and
+      the selected item's detail together, and picking an item updates the
+      detail in place.
+    * **Compact width** (Duo closed, an iPhone in portrait or landscape, a
+      folded Android foldable, a phone): the list alone, and picking an item
+      pushes `<%= module_name %>.DuoScreen.Detail`, which back returns from.
+
+  The selection lives in this screen's assigns, so folding, unfolding,
+  rotating or resizing the window keeps it. The badge at the top is demo UI:
+  it shows the size class and the fold state this screen lays out by.
+
+  To copy this screen into an app generated before it shipped, copy this file,
+  `test/<%= app_name %>/duo_screen_test.exs` and `ios_side_insets/1` from
+  `showcase/kit.ex`, and push `<%= module_name %>.DuoScreen` from a button.
+  """
+  use Mob.Screen
+
+  alias <%= module_name %>.Showcase.Kit
+
+  @items [
+    %{
+      id: :mercury,
+      emoji: "⚪",
+      name: "Mercury",
+      fact: "The smallest planet and the closest to the Sun. A year there lasts 88 Earth days."
+    },
+    %{
+      id: :venus,
+      emoji: "🟡",
+      name: "Venus",
+      fact: "The hottest planet: its thick carbon dioxide air traps heat at about 465 °C."
+    },
+    %{
+      id: :earth,
+      emoji: "🌍",
+      name: "Earth",
+      fact: "The only planet known to carry life, and the densest in the Solar System."
+    },
+    %{
+      id: :mars,
+      emoji: "🔴",
+      name: "Mars",
+      fact: "Home to Olympus Mons, a volcano about two and a half times as tall as Everest."
+    },
+    %{
+      id: :jupiter,
+      emoji: "🟠",
+      name: "Jupiter",
+      fact: "More than twice as massive as every other planet put together."
+    },
+    %{
+      id: :saturn,
+      emoji: "🪐",
+      name: "Saturn",
+      fact: "Its rings are mostly water ice, and the planet is less dense than water."
+    },
+    %{
+      id: :uranus,
+      emoji: "🔵",
+      name: "Uranus",
+      fact: "Rolls around the Sun on its side, tilted about 98° from its orbit."
+    },
+    %{
+      id: :neptune,
+      emoji: "🟣",
+      name: "Neptune",
+      fact: "The windiest planet, with storms faster than 2,000 km/h."
+    }
+  ]
+
+  @doc "The sample items, in list order."
+  def items, do: @items
+
+  @doc "The item with `id`, or `nil`."
+  def item(id), do: Enum.find(@items, &(&1.id == id))
+
+  def mount(_params, _session, socket) do
+    {width, _height} = socket.assigns.size_class
+
+    socket =
+      socket
+      |> Mob.Socket.assign(:selected, nil)
+      # The width class this screen last laid out for. The size-class message
+      # arrives with `assigns.size_class` already updated, so the previous
+      # width is kept here to tell a fold (regular -> compact) from a
+      # rotation that stays compact.
+      |> Mob.Socket.assign(:width, width)
+      # Hinge readings drive the badge only. Layout never reads the hinge:
+      # it keys on the size class and the reserved regions, as Apple asks.
+      # The subscription sends the reading at once and then each change; a
+      # device without a hinge (every other phone, Android) sends nothing.
+      # A text badge needs no 60 Hz, so `throttle:` asks for 10 a second at
+      # most; that also bounds the renders nobody sees while Detail covers
+      # this screen, which stays subscribed.
+      |> Mob.Socket.assign(:hinge, nil)
+      |> Mob.Hinge.subscribe(throttle: 100)
+
+    {:ok, socket}
+  end
+
+  # ── Render ──────────────────────────────────────────────────────────────────
+
+  # The layout keys on the window's width class, never on orientation or on
+  # the device: an iPad in Split View, a closed Duo and an iPhone are all
+  # compact, and a Duo open and a large iPhone in landscape are regular.
+  #
+  # Compact width does not use <Arrangement>. Apple's arrangement stacks both
+  # views in a compact/regular window (half the screen each) and shows only
+  # the primary in a compact/compact one (an iPhone in landscape), so a phone
+  # would get a squashed list and detail, or no detail at all. A list on a
+  # phone wants navigation: tap, push, back.
+  def render(assigns) do
+    case assigns.size_class do
+      {:regular, _height} -> split(assigns)
+      {:compact, _height} -> stacked(assigns)
+    end
+  end
+
+  # The Arrangement is the root Column's only child. The screen root keeps
+  # its children off an active fold (a half-open Duo) and leaves an
+  # Arrangement alone, because Apple's view puts the list and the detail on
+  # either side of the fold itself. A header beside it would be a child the
+  # root has to move, and moving it moves the whole stack into one side of
+  # the fold, so the header and the badge sit in the list pane instead.
+  #
+  # iOS lays the screen root out under the side safe-area insets (iPhone
+  # Duo's vertical status bar and camera take 84 pt on one side), so both
+  # layouts pad them in the root's `ios:` block; see Kit.ios_side_insets/1.
+  defp split(assigns) do
+    insets = Kit.ios_side_insets(assigns)
+    list = list_pane(assigns)
+    detail = detail_pane(item(assigns.selected))
+
+    ~MOB"""
+    <Column background={:background} fill_width={true} fill_height={true} ios={insets}>
+      <Arrangement style={:split}>
+        {list}
+        {detail}
+      </Arrangement>
+    </Column>
+    """
+  end
+
+  defp stacked(assigns) do
+    %{
+      type: :column,
+      props: %{
+        background: :background,
+        fill_width: true,
+        fill_height: true,
+        ios: Kit.ios_side_insets(assigns)
+      },
+      children: [list_pane(assigns)]
+    }
+  end
+
+  defp list_pane(assigns) do
+    rows =
+      @items
+      |> Enum.map(&row(&1, &1.id == assigns.selected))
+      |> Enum.intersperse(Kit.gap(8))
+
+    %{
+      type: :column,
+      props: %{id: "duo_list", fill_width: true, fill_height: true, padding: :space_md},
+      children: [
+        header_row(),
+        Kit.gap(12),
+        badge(assigns),
+        Kit.gap(12),
+        # The rows scroll inside the pane: this pane is also the
+        # Arrangement's primary, and an Arrangement may not sit in a Scroll.
+        %{
+          type: :scroll,
+          props: %{fill_width: true, fill_height: true},
+          children: [%{type: :column, props: %{fill_width: true}, children: rows}]
+        }
+      ]
+    }
+  end
+
+  defp detail_pane(nil) do
+    %{
+      type: :column,
+      props: %{id: "duo_detail", fill_width: true, fill_height: true, padding: :space_md},
+      children: [text("Pick a planet to see it here.", :base, :muted)]
+    }
+  end
+
+  defp detail_pane(item) do
+    %{
+      type: :column,
+      props: %{id: "duo_detail", fill_width: true, fill_height: true, padding: :space_md},
+      children: [
+        %{type: :scroll, props: %{fill_width: true, fill_height: true}, children: [detail(item)]}
+      ]
+    }
+  end
+
+  @doc false
+  # One item's detail, shared by the split's secondary pane and the pushed
+  # Detail screen.
+  def detail(item) do
+    %{
+      type: :column,
+      props: %{fill_width: true},
+      children: [
+        text(item.emoji, :"4xl", :on_surface),
+        Kit.gap(8),
+        text(item.name, :"2xl", :on_surface),
+        Kit.gap(12),
+        text(item.fact, :base, :on_surface)
+      ]
+    }
+  end
+
+  # A Button fills the width it is given unless `fill_width: false`; here it
+  # hugs its label and the title takes the rest of the row.
+  defp header_row do
+    %{
+      type: :row,
+      props: %{fill_width: true, align: :center},
+      children: [
+        %{
+          type: :button,
+          props: %{
+            text: "← Back",
+            background: :surface_raised,
+            text_color: :on_surface,
+            text_size: :sm,
+            padding: :space_sm,
+            fill_width: false,
+            on_tap: {self(), :back}
+          },
+          children: []
+        },
+        Kit.gap(12),
+        %{
+          type: :text,
+          props: %{text: "Planets", text_size: :xl, text_color: :on_surface, weight: 1},
+          children: []
+        }
+      ]
+    }
+  end
+
+  defp row(item, selected?) do
+    {bg, fg} = if selected?, do: {:primary, :on_primary}, else: {:surface_raised, :on_surface}
+
+    %{
+      type: :box,
+      props: %{
+        id: "planet_#{item.id}",
+        background: bg,
+        corner_radius: :radius_md,
+        padding: :space_sm,
+        fill_width: true,
+        on_tap: {self(), {:select, item.id}}
+      },
+      children: [text("#{item.emoji}  #{item.name}", :base, fg)]
+    }
+  end
+
+  # ── The badge (demo UI) ─────────────────────────────────────────────────────
+
+  defp badge(assigns) do
+    %{
+      type: :box,
+      props: %{
+        id: "duo_badge",
+        background: :surface,
+        border_color: :border,
+        border_width: 1,
+        corner_radius: :radius_sm,
+        padding: :space_xs,
+        fill_width: true
+      },
+      children: [
+        %{
+          type: :column,
+          props: %{fill_width: true},
+          children: [
+            text("DEMO · what this screen lays out by", :xs, :muted),
+            text("Size class: #{size_class_label(assigns.size_class)}", :xs, :on_surface),
+            text("Fold: #{fold_label(assigns.hinge, assigns.reserved_regions)}", :xs, :on_surface)
+          ]
+        }
+      ]
+    }
+  end
+
+  defp size_class_label({h, v}), do: "#{h} width × #{v} height"
+
+  @doc false
+  # The fold state, from the hinge when the device reports one (iPhone Duo
+  # on iOS 27.1 and later), else from the reserved regions: a `:division`
+  # region means the window spans a fold, active while the device is partly
+  # folded. Android reports neither yet, so it reads "no fold".
+  def fold_label(%{status: :closed}, _regions), do: "closed (hinge)"
+
+  def fold_label(%{status: :partially_open, angle: angle}, _regions),
+    do: "partially open, #{round(angle)}° (hinge)"
+
+  def fold_label(%{status: :fully_open, angle: angle}, _regions),
+    do: "fully open, #{round(angle)}° (hinge)"
+
+  def fold_label(nil, regions) do
+    case Enum.find(regions, &(&1.kind == :division)) do
+      nil -> "no fold"
+      %{active: true} -> "half open (reserved regions)"
+      %{active: false} -> "flat (reserved regions)"
+    end
+  end
+
+  # ── Events ──────────────────────────────────────────────────────────────────
+
+  # Compact: remember the pick, then push the detail. Regular: the split's
+  # detail pane follows the selection, so there is nothing to navigate.
+  def handle_info({:tap, {:select, id}}, socket) do
+    socket = Mob.Socket.assign(socket, :selected, id)
+
+    case socket.assigns.size_class do
+      {:compact, _height} -> {:noreply, push_detail(socket)}
+      {:regular, _height} -> {:noreply, socket}
+    end
+  end
+
+  def handle_info({:tap, :back}, socket), do: {:noreply, Mob.Socket.pop_screen(socket)}
+
+  # A fold, an iPad window narrowed in Split View, or an Android foldable
+  # closing turns the split into the list. With an item selected, its detail
+  # is pushed, so whatever was on show stays on show. Widening the window
+  # again pops the Detail screen (see there) and the split shows the same
+  # item. A change that keeps the width (a closed Duo or an iPhone rotating)
+  # leaves the navigation alone.
+  def handle_info({:mob_size_class_changed, {width, _height}}, socket) do
+    was = socket.assigns.width
+    socket = Mob.Socket.assign(socket, :width, width)
+
+    if was == :regular and width == :compact and socket.assigns.selected do
+      {:noreply, push_detail(socket)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_info({:mob_hinge_change, hinge}, socket),
+    do: {:noreply, Mob.Socket.assign(socket, :hinge, hinge)}
+
+  # assigns.reserved_regions already holds the new regions, and render/1 reads
+  # it, so the badge needs no clause for {:mob_reserved_regions_changed, _}.
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp push_detail(socket) do
+    Mob.Socket.push_screen(socket, <%= module_name %>.DuoScreen.Detail, %{
+      id: socket.assigns.selected
+    })
+  end
+
+  # ── Helpers ─────────────────────────────────────────────────────────────────
+
+  @doc false
+  def text(text, size, color) do
+    %{type: :text, props: %{text: text, text_size: size, text_color: color}, children: []}
+  end
+end
+
+defmodule <%= module_name %>.DuoScreen.Detail do
+  @moduledoc """
+  One item of `<%= module_name %>.DuoScreen`, pushed when the window is
+  compact. When the window turns regular (the Duo opens, an Android foldable
+  unfolds, an iPad window widens) it pops itself: the DuoScreen underneath
+  still holds the selection and shows it in its split.
+  """
+  use Mob.Screen
+
+  alias <%= module_name %>.DuoScreen
+  alias <%= module_name %>.Showcase.Kit
+
+  def mount(params, _session, socket) do
+    {:ok, Mob.Socket.assign(socket, :item, DuoScreen.item(Map.get(params, :id)))}
+  end
+
+  def render(assigns) do
+    body =
+      if assigns.item,
+        do: DuoScreen.detail(assigns.item),
+        else: DuoScreen.text("Not found", :base, :muted)
+
+    %{
+      type: :column,
+      props: %{
+        background: :background,
+        fill_width: true,
+        fill_height: true,
+        ios: Kit.ios_side_insets(assigns)
+      },
+      children: [
+        %{
+          type: :column,
+          props: %{fill_width: true, fill_height: true, padding: :space_md},
+          children: [
+            %{
+              type: :row,
+              props: %{fill_width: true},
+              children: [
+                %{
+                  type: :button,
+                  props: %{
+                    text: "← Planets",
+                    background: :surface_raised,
+                    text_color: :on_surface,
+                    text_size: :sm,
+                    padding: :space_sm,
+                    fill_width: false,
+                    on_tap: {self(), :back}
+                  },
+                  children: []
+                },
+                %{type: :spacer, props: %{weight: 1}, children: []}
+              ]
+            },
+            Kit.gap(16),
+            %{type: :scroll, props: %{fill_width: true, fill_height: true}, children: [body]}
+          ]
+        }
+      ]
+    }
+  end
+
+  def handle_info({:tap, :back}, socket), do: {:noreply, Mob.Socket.pop_screen(socket)}
+
+  def handle_info({:mob_size_class_changed, {:regular, _height}}, socket),
+    do: {:noreply, Mob.Socket.pop_screen(socket)}
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+end

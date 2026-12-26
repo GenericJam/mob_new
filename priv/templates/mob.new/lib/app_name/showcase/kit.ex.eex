@@ -313,4 +313,23 @@ defmodule <%= module_name %>.Showcase.Kit do
 
   @doc "A fill-width column wrapper."
   def column(children), do: %{type: :column, props: %{fill_width: true}, children: children}
+
+  @doc """
+  The side safe-area insets as padding, for a screen root's `ios:` block:
+
+      props: %{background: :background, ios: Kit.ios_side_insets(assigns)}
+
+  iOS lays the screen root out under the side insets, so without this the
+  theme bar's outer chips sit under iPhone Duo's camera and vertical status
+  bar when it is closed (84 pt on the right, or on the left once rotated).
+  Android's root already keeps clear of every system bar and cutout, and
+  ignores an `ios:` block. Empty without a `:safe_area` assign (under
+  `Mob.ScreenCase`).
+  """
+  def ios_side_insets(assigns) do
+    case assigns[:safe_area] do
+      %{left: left, right: right} -> %{padding_left: left, padding_right: right}
+      _ -> %{}
+    end
+  end
 end

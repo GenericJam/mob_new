@@ -1360,10 +1360,12 @@ defmodule MobNew.ProjectGenerator do
 
       {mob_dep, mob_dev_dep, mob_mishka_dep, mob_dir}
     else
-      # Floor at 0.9.45, not "~> 0.9". Generated code depends on a specific
+      # Floor at 0.9.46, not "~> 0.9". Generated code depends on a specific
       # mob, and each dependency fails late and confusingly under a looser
       # constraint:
       #
+      #   * DuoScreen subscribes to `Mob.Hinge`, which mob adds in 0.9.46
+      #     (MOB-243); on 0.9.45 the demo screen does not compile.
       #   * MobArrangement.kt renders the `:arrangement` node, which mob adds
       #     in 0.9.45 (MOB-203), with :reserved_regions (MOB-202).
       #   * MainActivity reports a rotation below API 30 after layout so the
@@ -1438,7 +1440,7 @@ defmodule MobNew.ProjectGenerator do
       #     Box accessibility props are validated and encoded from 0.7.32.
       #
       # `~>` still allows the whole 0.9.x line above the floor.
-      mob_dep = ~s({:mob,     "~> 0.9.45"})
+      mob_dep = ~s({:mob,     "~> 0.9.46"})
       # mob_dev 0.7.44 passes the iOS SDK defines (`-Dios_sdk_defines`) the
       # generated ios/build.zig and build_device.zig apply (MOB-201); an older
       # one passes none, so code gated on a newer SDK is compiled out with no
@@ -1557,7 +1559,8 @@ defmodule MobNew.ProjectGenerator do
   # is just app.ex, home_screen.ex, and repo.ex. Keep this list in sync with
   # the demo buttons in the non-blank branch of home_screen.ex.eex.
   @demo_screens ~w(
-    audio_screen dice_screen list_screen round storage_screen text_screen webview_screen
+    audio_screen dice_screen duo_screen list_screen round storage_screen text_screen
+    webview_screen
   )
 
   @doc """
@@ -1577,8 +1580,9 @@ defmodule MobNew.ProjectGenerator do
   @doc """
   Whether a template should be skipped because `--blank` was requested.
 
-  Only the demo/sample screens under `lib/app_name/` are skipped; the core
-  files (`app.ex`, `home_screen.ex`, `repo.ex`) and everything else are kept.
+  Only the demo/sample screens under `lib/app_name/` and their tests under
+  `test/app_name/` are skipped; the core files (`app.ex`, `home_screen.ex`,
+  `repo.ex`) and everything else are kept.
   Returns false when `blank` is not set. Public for testing — a new demo screen
   landing in the tree without being added to `@demo_screens` is a regression
   this guards.
@@ -1590,10 +1594,16 @@ defmodule MobNew.ProjectGenerator do
       base = rel |> Path.basename(".ex.eex") |> Path.basename(".ex")
 
       (String.starts_with?(rel, "lib/app_name/") and base in @demo_screens) or
-        mishka_template?(rel)
+        demo_screen_test?(rel) or mishka_template?(rel)
     else
       false
     end
+  end
+
+  # A demo screen's test, `test/app_name/<screen>_test.exs.eex`.
+  defp demo_screen_test?(rel) do
+    String.starts_with?(rel, "test/app_name/") and
+      Path.basename(rel, "_test.exs.eex") in @demo_screens
   end
 
   # The Mishka Chelekom showcase: the gallery pages, the theme bar (which

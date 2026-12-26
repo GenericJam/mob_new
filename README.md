@@ -194,6 +194,31 @@ mix mob.watch         # auto-push on file save
 mix mob.connect       # open IEx connected to the running device node
 ```
 
+## Foldables and large screens
+
+A generated app's **Foldables** demo (`lib/my_app/duo_screen.ex`, from the
+home screen's "Demos & Device" grid) is a list and a detail that adapt to
+the window: together in an `<Arrangement>` when the window is regular width
+(iPhone Duo open, iPad, an unfolded Android foldable, a tablet, a large
+phone in landscape), and a list that pushes the detail when it is compact
+(Duo closed, a phone in portrait, a folded foldable in portrait). Folding,
+unfolding and rotating keep the selection. A badge shows
+the size class and the fold state the screen lays out by, and
+`test/my_app/duo_screen_test.exs` drives each shape without a device.
+
+Mob's guides cover the pieces:
+
+- [`<Arrangement>`](https://hexdocs.pm/mob/components.html#arrangement): the
+  primary and secondary views and the size-class rule they follow.
+- [Size class](https://hexdocs.pm/mob/screen_lifecycle.html#size-class) and
+  [reserved regions and the fold](https://hexdocs.pm/mob/screen_lifecycle.html#reserved-regions-and-the-fold):
+  what to lay out by, and how a screen's root keeps off an active fold.
+- [The hinge](https://hexdocs.pm/mob/screen_lifecycle.html#the-hinge): iPhone
+  Duo's hinge angle, for effects rather than layout.
+
+Apple's Tech Talk [Prepare your app for iPhone Duo](https://developer.apple.com/videos/play/tech-talks/111461/)
+explains the platform side.
+
 ## Documentation
 
 Full guide at [hexdocs.pm/mob](https://hexdocs.pm/mob), including [Getting Started](https://hexdocs.pm/mob/getting_started.html), screen lifecycle, components, navigation, and live debugging.

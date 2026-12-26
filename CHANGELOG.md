@@ -107,6 +107,41 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
      newly generated app (`mix mob.new tmp_app`) and change its first line to
      your app's `package`.
 
+### Changed
+- **New apps require mob `~> 0.9.46`,** the release that adds `Mob.Hinge`,
+  which the new Foldables demo subscribes to.
+
+### Added
+- **A Foldables demo screen (MOB-207).** New apps get
+  `lib/<app>/duo_screen.ex`, reached from the home screen's "Foldables"
+  button: a list and a detail that adapt to the window. In a regular-width
+  window (iPhone Duo open, iPad, an unfolded Android foldable, a tablet, a
+  large phone in landscape) an `<Arrangement>` shows both and a pick updates
+  the detail in place; in a compact one (Duo closed, a phone in portrait, a
+  folded foldable in portrait) the list pushes the detail. Folding,
+  unfolding, rotating and resizing keep the selection. A
+  small badge shows the size class and the fold state, from `Mob.Hinge` on
+  iPhone Duo and from `assigns.reserved_regions` otherwise. Its comments
+  explain the pattern, and `test/<app>/duo_screen_test.exs` drives every
+  shape with `Mob.ScreenCase`. Existing apps need nothing; to add it (with
+  mob 0.9.46 or later), copy both files from a newly generated app
+  (`mix mob.new tmp_app`), rename the module prefix, and push
+  `<YourApp>.DuoScreen` from a button. The screen uses
+  `<YourApp>.Showcase.Kit` (`gap/1` and `ios_side_insets/1`): copy
+  `ios_side_insets/1` from the new app's `showcase/kit.ex` into yours, or the
+  whole module if your app has none (`--blank` apps, apps from before the
+  showcase). `--blank` apps don't get the screen.
+
+### Fixed
+- **iOS: the theme bar sat under iPhone Duo's camera and side status bar
+  (MOB-631).** iOS lays a screen's root out under the side safe-area insets,
+  which are 84 pt on the right of a closed Duo (on the left once rotated), and
+  the template applied none. The home, gallery and component screens now pad
+  `safe_area.left` and `safe_area.right` in their root's `ios:` block
+  (`Showcase.Kit.ios_side_insets/1`); Android's root already keeps clear of
+  every system bar and cutout. The home screen's `:list` sits in a root
+  `Column` that carries them. Existing apps can make the same edits.
+
 ## [0.6.32] - 2026-12-18
 
 ### Changed

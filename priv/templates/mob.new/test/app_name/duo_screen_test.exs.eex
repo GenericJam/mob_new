@@ -1,0 +1,164 @@
+defmodule <%= module_name %>.DuoScreenTest do
+  # The list/detail screen in each window shape, driven in the BEAM: the size
+  # class, the reserved regions and the hinge are all set by the test, so no
+  # foldable is needed. On a device, fold it and read the screen's assigns
+  # over distribution (Mob.Test.assigns/1).
+  use Mob.ScreenCase, async: true
+
+  alias <%= module_name %>.DuoScreen
+
+  @phone {:compact, :regular}
+  @open {:regular, :regular}
+
+  # iPhone Duo's fold as the half-open inner display reports it.
+  @fold %{
+    kind: :division,
+    frame: {455.5, 0.0, 40.0, 669.0},
+    margins: %{top: 0.0, right: 20.0, bottom: 0.0, left: 20.0},
+    active: true
+  }
+
+  defp mount_duo(size_class, opts \\ []),
+    do: mount_screen(DuoScreen, %{}, %{}, [size_class: size_class] ++ opts)
+
+  defp pick(view, id), do: render_info(view, {:tap, {:select, id}})
+
+  describe "compact width" do
+    test "shows the list without an Arrangement" do
+      view = mount_duo(@phone)
+
+      assert_renderable(view)
+      refute find(view, :arrangement)
+
+      for item <- DuoScreen.items(), do: assert(text(view) =~ item.name)
+    end
+
+    test "picking an item pushes its detail" do
+      view = mount_duo(@phone) |> pick(:mars)
+
+      assert assigns(view).selected == :mars
+      assert navigated_to(view) == DuoScreen.Detail
+    end
+
+    test "a rotation that stays compact does not push the detail again" do
+      view = mount_duo(@phone) |> pick(:mars)
+      # navigated_to/1 reads the socket's last navigation, so clear the pick's
+      # push first, as the router does once it has acted on it.
+      view = %{view | socket: Mob.Socket.put_mob(view.socket, :nav_action, nil)}
+
+      view = change_size_class(view, {:compact, :compact})
+      assert navigated_to(view) == nil
+    end
+
+    test "a detail mounted in a regular window pops itself" do
+      detail = mount_screen(DuoScreen.Detail, %{id: :mars}, %{}, size_class: @open)
+      assert_received :check_width
+
+      detail = render_info(detail, :check_width)
+      assert navigated_to(detail) == {:pop}
+
+      phone = mount_screen(DuoScreen.Detail, %{id: :mars}, %{}, size_class: @phone)
+      refute_received :check_width
+      assert navigated_to(render_info(phone, :check_width)) == nil
+    end
+
+    test "the detail screen shows the item and pops when the window widens" do
+      detail = mount_screen(DuoScreen.Detail, %{id: :mars}, %{}, size_class: @phone)
+
+      assert_renderable(detail)
+      assert text(detail) =~ "Olympus Mons"
+
+      detail = change_size_class(detail, @open)
+      assert navigated_to(detail) == {:pop}
+    end
+  end
+
+  describe "regular width" do
+    test "shows the list and the detail in an Arrangement" do
+      view = mount_duo(@open)
+
+      assert_renderable(view)
+      assert %{children: [list, detail]} = find(view, :arrangement)
+      assert text(list) =~ "Neptune"
+      assert text(detail) =~ "Pick a planet"
+    end
+
+    test "picking an item updates the detail pane in place" do
+      view = mount_duo(@open) |> pick(:saturn)
+
+      assert navigated_to(view) == nil
+      assert %{children: [_list, detail]} = find(view, :arrangement)
+      assert text(detail) =~ "water ice"
+    end
+  end
+
+  describe "changing size class" do
+    test "folding keeps the selection and shows its detail" do
+      view = mount_duo(@open) |> pick(:venus) |> change_size_class(@phone)
+
+      assert assigns(view).selected == :venus
+      refute find(view, :arrangement)
+      assert navigated_to(view) == DuoScreen.Detail
+    end
+
+    test "unfolding keeps the selection in the split" do
+      view = mount_duo(@phone) |> pick(:earth) |> change_size_class(@open)
+
+      assert assigns(view).selected == :earth
+      assert %{children: [_list, detail]} = find(view, :arrangement)
+      assert text(detail) =~ "carry life"
+    end
+  end
+
+  describe "safe area" do
+    test "both layouts and the detail pad the side insets on iOS only" do
+      safe_area = %{top: 0.0, right: 84.0, bottom: 34.0, left: 0.0}
+
+      with_insets = fn view ->
+        %{view | socket: Mob.Socket.assign(view.socket, :safe_area, safe_area)}
+      end
+
+      for view <- [
+            mount_duo(@phone),
+            mount_duo(@open),
+            mount_screen(DuoScreen.Detail, %{id: :mars}, %{}, size_class: @phone)
+          ] do
+        root = tree(with_insets.(view))
+        assert root.props.ios == %{padding_left: 0.0, padding_right: 84.0}
+        refute Map.has_key?(root.props, :padding_right)
+      end
+    end
+  end
+
+  describe "the badge" do
+    test "reads the size class" do
+      assert text(mount_duo(@phone)) =~ "compact width × regular height"
+      assert text(mount_duo(@open)) =~ "regular width × regular height"
+    end
+
+    test "falls back to the reserved regions without a hinge" do
+      view = mount_duo(@open)
+      assert text(view) =~ "Fold: no fold"
+
+      view = change_reserved_regions(view, [@fold])
+      assert text(view) =~ "Fold: half open (reserved regions)"
+
+      view = change_reserved_regions(view, [%{@fold | active: false}])
+      assert text(view) =~ "Fold: flat (reserved regions)"
+    end
+
+    test "reads the hinge when the device has one" do
+      view = mount_duo(@open, reserved_regions: [@fold])
+      assert Mob.Hinge.subscribed?(view.socket)
+
+      view = change_hinge(view, %{status: :partially_open, angle: 133.8})
+      assert text(view) =~ "Fold: partially open, 134° (hinge)"
+
+      view = change_hinge(view, %{status: :fully_open, angle: 180.0})
+      assert text(view) =~ "Fold: fully open, 180° (hinge)"
+
+      view = change_hinge(view, %{status: :closed, angle: 0.0})
+      assert text(view) =~ "Fold: closed (hinge)"
+    end
+  end
+end

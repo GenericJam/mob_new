@@ -67,6 +67,27 @@ defmodule <%= module_name %>.HomeScreenTest do
     end
   end
 
+  test "the Foldables button opens the list/detail demo" do
+    view = mount_screen(HomeScreen)
+    button = find(expanded(view), :button, text: "Foldables")
+    assert {_pid, :open_duo} = button.props.on_tap
+
+    view = render_info(view, {:tap, :open_duo})
+    assert navigated_to(view) == <%= module_name %>.DuoScreen
+  end
+
+  test "the root pads the side safe-area insets on iOS only" do
+    view = mount_screen(HomeScreen)
+    # A closed iPhone Duo: its camera and status bar take the right edge.
+    safe_area = %{top: 0.0, right: 84.0, bottom: 34.0, left: 0.0}
+    view = %{view | socket: Mob.Socket.assign(view.socket, :safe_area, safe_area)}
+
+    root = tree(view)
+    assert root.props.ios == %{padding_left: 0.0, padding_right: 84.0}
+    refute Map.has_key?(root.props, :padding_right)
+    assert find(root, :list, id: :home).props.padding == :space_lg
+  end
+
   test "the theme selector switches (and persists) the theme" do
     for key <- [:light, :material3, :glass, :dark] do
       view = HomeScreen |> mount_screen() |> render_info({:tap, {:set_theme, key}})

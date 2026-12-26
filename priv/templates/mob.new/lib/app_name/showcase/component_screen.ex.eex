@@ -70,7 +70,12 @@ defmodule <%= module_name %>.Showcase.ComponentScreen do
 
     %{
       type: :box,
-      props: %{fill_width: true, fill_height: true, background: :background},
+      props: %{
+        fill_width: true,
+        fill_height: true,
+        background: :background,
+        ios: Kit.ios_side_insets(assigns)
+      },
       children: children
     }
   end

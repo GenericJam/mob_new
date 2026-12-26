@@ -583,6 +583,23 @@ git config core.hooksPath .githooks
   one (`WindowInsets.safeDrawing`, used by `MobAnchored`) comes in as
   `ComposeWindowInsets`. Importing both unaliased is an ambiguity error.
 
+- **iOS screen roots don't keep off the side safe-area insets; Android's
+  do (MOB-631).** mob's iOS root ignores the bottom and horizontal safe area,
+  and the generated `MainActivity` gives the root `safeDrawingPadding()` on
+  every side. A template screen pads the sides with
+  `ios: Showcase.Kit.ios_side_insets(assigns)` on its root, never a plain
+  `padding_left`, which Android would add on top of its own. Per-edge padding
+  replaces `padding` on that edge, so the home `:list` keeps its `:space_lg`
+  by sitting in a root `Column` that carries the insets. See
+  `decisions/2026-12-26-duo-demo-layout-and-side-insets.md`.
+
+- **The Foldables demo (`duo_screen.ex.eex`, MOB-207) is two modules in one
+  file** (`DuoScreen` and `DuoScreen.Detail`) so an existing app copies one
+  file. It and its test are demo screens: `@demo_screens` lists it and
+  `blank_excluded?/3` drops both under `--blank`. Its test is the only
+  generated test that drives size classes, reserved regions and the hinge;
+  the screen-case end-to-end test runs it.
+
 - **Android fold and resize are configuration changes, not recreates
   (MOB-620).** `MainActivity`'s `configChanges` must keep
   `screenSize|smallestScreenSize|screenLayout|orientation`; without

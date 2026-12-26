@@ -177,18 +177,34 @@ end
   # This is also what keeps cold boot fast: an eager version would build and
   # natively inflate every component preview card before first paint; the
   # native LazyColumn this produces only realizes the rows on screen.
+  #
+  # The Column around it carries the side safe-area insets on iOS (see
+  # Kit.ios_side_insets/1): padding on the list itself would replace its
+  # `:space_lg` on those sides. It doesn't scroll, so the list still owns the
+  # scrolling.
   def render(assigns) do
     %{
-      type: :list,
+      type: :column,
       props: %{
-        id: :home,
-        items: home_items(assigns),
         background: :background,
-        padding: :space_lg,
         fill_width: true,
-        fill_height: true
+        fill_height: true,
+        ios: Kit.ios_side_insets(assigns)
       },
-      children: []
+      children: [
+        %{
+          type: :list,
+          props: %{
+            id: :home,
+            items: home_items(assigns),
+            background: :background,
+            padding: :space_lg,
+            fill_width: true,
+            fill_height: true
+          },
+          children: []
+        }
+      ]
     }
   end
 
@@ -296,7 +312,8 @@ end
       Kit.compact_button("Roll Dice", :open_dice),
       Kit.compact_button("WebView", :open_webview),
       Kit.compact_button("Audio", :open_audio),
-      Kit.compact_button("Storage", :open_storage)<%= if deliver do %>,
+      Kit.compact_button("Storage", :open_storage),
+      Kit.compact_button("Foldables", :open_duo)<%= if deliver do %>,
       Kit.compact_button("Delivered Screen", :open_welcome)<% end %>
     ] ++
       Enum.map(plugin_screens, fn %{default_route: route} ->
@@ -362,7 +379,10 @@ end
     do: {:noreply, Mob.Socket.push_screen(socket, <%= module_name %>.AudioScreen)}
 
   def handle_info({:tap, :open_storage}, socket),
-    do: {:noreply, Mob.Socket.push_screen(socket, <%= module_name %>.StorageScreen)}<%= if deliver do %>
+    do: {:noreply, Mob.Socket.push_screen(socket, <%= module_name %>.StorageScreen)}
+
+  def handle_info({:tap, :open_duo}, socket),
+    do: {:noreply, Mob.Socket.push_screen(socket, <%= module_name %>.DuoScreen)}<%= if deliver do %>
 
   # WelcomeScreen lives in mobile/, outside this binary. Pushing it is all it
   # takes: mob_deliver's router hook fetches, verifies and loads it before the

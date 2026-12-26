@@ -5,20 +5,24 @@ defmodule <%= module_name %>.DuoScreen do
   tablets).
 
     * **Regular width** (Duo open, iPad, an unfolded Android foldable, a
-      tablet, a large iPhone in landscape): `<Arrangement>` shows the list and
-      the selected item's detail together, and picking an item updates the
-      detail in place.
-    * **Compact width** (Duo closed, an iPhone in portrait or landscape, a
-      folded Android foldable, a phone): the list alone, and picking an item
-      pushes `<%= module_name %>.DuoScreen.Detail`, which back returns from.
+      tablet, a large iPhone or an Android phone in landscape):
+      `<Arrangement>` shows the list and the selected item's detail together,
+      and picking an item updates the detail in place.
+    * **Compact width** (Duo closed, a phone in portrait, a smaller iPhone in
+      landscape, a folded Android foldable in portrait): the list alone, and
+      picking an item pushes `<%= module_name %>.DuoScreen.Detail`, which back
+      returns from. `Mob.SizeClass` lists the classes devices report.
 
   The selection lives in this screen's assigns, so folding, unfolding,
   rotating or resizing the window keeps it. The badge at the top is demo UI:
   it shows the size class and the fold state this screen lays out by.
 
-  To copy this screen into an app generated before it shipped, copy this file,
-  `test/<%= app_name %>/duo_screen_test.exs` and `ios_side_insets/1` from
-  `showcase/kit.ex`, and push `<%= module_name %>.DuoScreen` from a button.
+  To copy this screen into an app generated before it shipped, copy this file
+  and `test/<%= app_name %>/duo_screen_test.exs`, and push
+  `<%= module_name %>.DuoScreen` from a button. It uses
+  `<%= module_name %>.Showcase.Kit` (`gap/1` and `ios_side_insets/1`): an app
+  without that module, or without `ios_side_insets/1` in it, needs them
+  copied from a newly generated app's `showcase/kit.ex`.
   """
   use Mob.Screen
 
@@ -27,7 +31,7 @@ defmodule <%= module_name %>.DuoScreen do
   @items [
     %{
       id: :mercury,
-      emoji: "⚪",
+      emoji: "🪨",
       name: "Mercury",
       fact: "The smallest planet and the closest to the Sun. A year there lasts 88 Earth days."
     },
@@ -108,14 +112,15 @@ defmodule <%= module_name %>.DuoScreen do
   # ── Render ──────────────────────────────────────────────────────────────────
 
   # The layout keys on the window's width class, never on orientation or on
-  # the device: an iPad in Split View, a closed Duo and an iPhone are all
-  # compact, and a Duo open and a large iPhone in landscape are regular.
+  # the device: an iPad in Split View, a closed Duo and a phone in portrait
+  # are all compact, and a Duo open and a large iPhone in landscape are
+  # regular.
   #
   # Compact width does not use <Arrangement>. Apple's arrangement stacks both
   # views in a compact/regular window (half the screen each) and shows only
-  # the primary in a compact/compact one (an iPhone in landscape), so a phone
-  # would get a squashed list and detail, or no detail at all. A list on a
-  # phone wants navigation: tap, push, back.
+  # the primary in a compact/compact one (a smaller iPhone in landscape), so
+  # a phone would get a squashed list and detail, or no detail at all. A
+  # list on a phone wants navigation: tap, push, back.
   def render(assigns) do
     case assigns.size_class do
       {:regular, _height} -> split(assigns)
@@ -340,6 +345,11 @@ defmodule <%= module_name %>.DuoScreen do
   # again pops the Detail screen (see there) and the split shows the same
   # item. A change that keeps the width (a closed Duo or an iPhone rotating)
   # leaves the navigation alone.
+  #
+  # Limit: an unfold and a fold within one round trip to the router can drop
+  # this push (the router ignores navigation from a screen that isn't on
+  # top, and Detail may not have popped yet); the selection stays and a tap
+  # shows it again.
   def handle_info({:mob_size_class_changed, {width, _height}}, socket) do
     was = socket.assigns.width
     socket = Mob.Socket.assign(socket, :width, width)
@@ -385,6 +395,11 @@ defmodule <%= module_name %>.DuoScreen.Detail do
   alias <%= module_name %>.Showcase.Kit
 
   def mount(params, _session, socket) do
+    # A row tapped just as the window widens mounts this screen already
+    # regular, and no size-class change will arrive to pop it, so it checks
+    # once itself.
+    if match?({:regular, _height}, socket.assigns.size_class), do: send(self(), :check_width)
+
     {:ok, Mob.Socket.assign(socket, :item, DuoScreen.item(Map.get(params, :id)))}
   end
 
@@ -439,6 +454,13 @@ defmodule <%= module_name %>.DuoScreen.Detail do
 
   def handle_info({:mob_size_class_changed, {:regular, _height}}, socket),
     do: {:noreply, Mob.Socket.pop_screen(socket)}
+
+  def handle_info(:check_width, socket) do
+    case socket.assigns.size_class do
+      {:regular, _height} -> {:noreply, Mob.Socket.pop_screen(socket)}
+      {:compact, _height} -> {:noreply, socket}
+    end
+  end
 
   def handle_info(_message, socket), do: {:noreply, socket}
 end

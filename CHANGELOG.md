@@ -115,19 +115,22 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 - **A Foldables demo screen (MOB-207).** New apps get
   `lib/<app>/duo_screen.ex`, reached from the home screen's "Foldables"
   button: a list and a detail that adapt to the window. In a regular-width
-  window (iPhone Duo open, iPad, an unfolded Android foldable, a tablet) an
-  `<Arrangement>` shows both and a pick updates the detail in place; in a
-  compact one (Duo closed, an iPhone, a folded foldable) the list pushes the
-  detail. Folding, unfolding, rotating and resizing keep the selection. A
+  window (iPhone Duo open, iPad, an unfolded Android foldable, a tablet, a
+  large phone in landscape) an `<Arrangement>` shows both and a pick updates
+  the detail in place; in a compact one (Duo closed, a phone in portrait, a
+  folded foldable in portrait) the list pushes the detail. Folding,
+  unfolding, rotating and resizing keep the selection. A
   small badge shows the size class and the fold state, from `Mob.Hinge` on
   iPhone Duo and from `assigns.reserved_regions` otherwise. Its comments
   explain the pattern, and `test/<app>/duo_screen_test.exs` drives every
   shape with `Mob.ScreenCase`. Existing apps need nothing; to add it (with
   mob 0.9.46 or later), copy both files from a newly generated app
-  (`mix mob.new tmp_app`), rename the
-  module prefix, copy `ios_side_insets/1` from its `showcase/kit.ex` into
-  yours, and push `<YourApp>.DuoScreen` from a button. `--blank` apps don't
-  get it.
+  (`mix mob.new tmp_app`), rename the module prefix, and push
+  `<YourApp>.DuoScreen` from a button. The screen uses
+  `<YourApp>.Showcase.Kit` (`gap/1` and `ios_side_insets/1`): copy
+  `ios_side_insets/1` from the new app's `showcase/kit.ex` into yours, or the
+  whole module if your app has none (`--blank` apps, apps from before the
+  showcase). `--blank` apps don't get the screen.
 
 ### Fixed
 - **iOS: the theme bar sat under iPhone Duo's camera and side status bar

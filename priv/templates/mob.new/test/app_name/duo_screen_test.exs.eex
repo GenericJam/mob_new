@@ -40,6 +40,28 @@ defmodule <%= module_name %>.DuoScreenTest do
       assert navigated_to(view) == DuoScreen.Detail
     end
 
+    test "a rotation that stays compact does not push the detail again" do
+      view = mount_duo(@phone) |> pick(:mars)
+      # navigated_to/1 reads the socket's last navigation, so clear the pick's
+      # push first, as the router does once it has acted on it.
+      view = %{view | socket: Mob.Socket.put_mob(view.socket, :nav_action, nil)}
+
+      view = change_size_class(view, {:compact, :compact})
+      assert navigated_to(view) == nil
+    end
+
+    test "a detail mounted in a regular window pops itself" do
+      detail = mount_screen(DuoScreen.Detail, %{id: :mars}, %{}, size_class: @open)
+      assert_received :check_width
+
+      detail = render_info(detail, :check_width)
+      assert navigated_to(detail) == {:pop}
+
+      phone = mount_screen(DuoScreen.Detail, %{id: :mars}, %{}, size_class: @phone)
+      refute_received :check_width
+      assert navigated_to(render_info(phone, :check_width)) == nil
+    end
+
     test "the detail screen shows the item and pops when the window widens" do
       detail = mount_screen(DuoScreen.Detail, %{id: :mars}, %{}, size_class: @phone)
 

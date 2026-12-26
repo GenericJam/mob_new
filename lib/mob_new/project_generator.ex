@@ -1365,7 +1365,8 @@ defmodule MobNew.ProjectGenerator do
       # constraint:
       #
       #   * DuoScreen subscribes to `Mob.Hinge`, which mob adds in 0.9.46
-      #     (MOB-243); on 0.9.45 the demo screen does not compile.
+      #     (MOB-243); on 0.9.45 the demo screen warns at compile time and
+      #     crashes on mount.
       #   * MobArrangement.kt renders the `:arrangement` node, which mob adds
       #     in 0.9.45 (MOB-203), with :reserved_regions (MOB-202).
       #   * MainActivity reports a rotation below API 30 after layout so the

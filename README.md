@@ -197,11 +197,12 @@ mix mob.connect       # open IEx connected to the running device node
 ## Foldables and large screens
 
 A generated app's **Foldables** demo (`lib/my_app/duo_screen.ex`, from the
-home screen's Demos grid) is a list and a detail that adapt to the window:
-side by side in an `<Arrangement>` when the window is regular width (iPhone
-Duo open, iPad, an unfolded Android foldable, a tablet), and a list that
-pushes the detail when it is compact (Duo closed, an iPhone, a folded
-foldable). Folding, unfolding and rotating keep the selection. A badge shows
+home screen's "Demos & Device" grid) is a list and a detail that adapt to
+the window: together in an `<Arrangement>` when the window is regular width
+(iPhone Duo open, iPad, an unfolded Android foldable, a tablet, a large
+phone in landscape), and a list that pushes the detail when it is compact
+(Duo closed, a phone in portrait, a folded foldable in portrait). Folding,
+unfolding and rotating keep the selection. A badge shows
 the size class and the fold state the screen lays out by, and
 `test/my_app/duo_screen_test.exs` drives each shape without a device.
 

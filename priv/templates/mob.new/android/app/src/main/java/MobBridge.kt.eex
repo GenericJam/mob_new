@@ -6607,15 +6607,20 @@ private fun MobWebViewSlot(
                     // an origin `allow` admits (MOB-634). Runs on the UI thread.
                     if (mobWebMessageListenerSupported) {
                         WebViewCompat.addWebMessageListener(this, "MobNative", setOf("*")) {
-                                _, message, sourceOrigin, isMainFrame, _ ->
+                                view, message, sourceOrigin, isMainFrame, _ ->
                             val origin = sourceOrigin.toString()
                             val json =
                                 if (message.type == WebMessageCompat.TYPE_STRING) message.data else null
-                            if (json != null && lifecycle.request.acceptsMessage(isMainFrame, origin)) {
+                            val drop = when {
+                                !lifecycle.request.acceptsMessage(isMainFrame, origin, view.url) ->
+                                    if (isMainFrame) "allow doesn't cover the page" else "it came from an iframe"
+                                json == null -> "it isn't a string"
+                                else -> null
+                            }
+                            if (drop == null && json != null) {
                                 MobBridge.nativeDeliverWebViewMessage(0L, json)
                             } else {
-                                val frame = if (isMainFrame) "main frame" else "iframe"
-                                Log.w("MobBridge", "webview: dropped a message from the $frame at $origin")
+                                Log.w("MobBridge", "webview: dropped a message from $origin: $drop")
                             }
                         }
                     }

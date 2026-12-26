@@ -24,9 +24,14 @@ internal data class MobWebViewRequest(
 
     // Only the main frame's page may message the screen (MOB-634). Android
     // doesn't ask the client about a main-frame POST navigation, so that page
-    // may be on an unlisted origin; its message is dropped too.
-    fun acceptsMessage(isMainFrame: Boolean, sourceOrigin: String): Boolean =
-        isMainFrame && allowsOrigin(sourceOrigin)
+    // may be on an unlisted origin; its message is dropped too. A file: or
+    // content: page reports the opaque origin "null", so it is judged by the
+    // main frame's committed URL instead (a data: or sandboxed page on an
+    // unlisted URL still fails `allows`).
+    fun acceptsMessage(isMainFrame: Boolean, sourceOrigin: String, mainFrameUrl: String?): Boolean =
+        isMainFrame &&
+            if (sourceOrigin == "null") mainFrameUrl != null && allows(mainFrameUrl)
+            else allowsOrigin(sourceOrigin)
 
     fun initialAction(): MobWebViewAction = when {
         isIdle -> MobWebViewAction.IDLE

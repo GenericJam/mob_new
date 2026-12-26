@@ -95,8 +95,31 @@ defmodule MobNew.Templates.AndroidWebViewAllowTest do
            """)
 
     assert has?(webview, """
-           if (json != null && lifecycle.request.acceptsMessage(isMainFrame, origin)) {
+           !lifecycle.request.acceptsMessage(isMainFrame, origin, view.url) ->
+           """)
+
+    assert has?(webview, """
+           if (drop == null && json != null) {
                MobBridge.nativeDeliverWebViewMessage(0L, json)
+           """)
+  end
+
+  test "a message is accepted only from the main frame on an origin allow covers", %{
+    lifecycle: lifecycle
+  } do
+    assert has?(lifecycle, """
+           fun allowsOrigin(origin: String): Boolean {
+               val prefixes = allowedPrefixes ?: return true
+               val root = "$origin/"
+               return prefixes.any { root.startsWith(it) || it.startsWith(root) }
+           }
+           """)
+
+    assert has?(lifecycle, """
+           fun acceptsMessage(isMainFrame: Boolean, sourceOrigin: String, mainFrameUrl: String?): Boolean =
+               isMainFrame &&
+                   if (sourceOrigin == "null") mainFrameUrl != null && allows(mainFrameUrl)
+                   else allowsOrigin(sourceOrigin)
            """)
   end
 

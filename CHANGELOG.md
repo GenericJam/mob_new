@@ -22,13 +22,24 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   its origin. A message is delivered only from the main frame, and, when
   `allow` is set, only from an origin some `allow` prefix covers (a
   main-frame form POST isn't checked against `allow` by Android, so it can
-  reach an unlisted page). Others are dropped and logged (`MobBridge:
-  webview: dropped a message from the iframe at …`). `window.mob.send` is
+  reach an unlisted page). A `file:` or `content:` page, whose origin is
+  the opaque `"null"`, is judged by its URL against `allow` instead. Origins
+  are compared in canonical form, so write `allow` prefixes that way:
+  lowercase scheme and host, no default port (`:443`, `:80`), punycode for
+  a non-ASCII host; a page loaded through a non-canonical prefix can't
+  message the screen. Others are dropped and logged with the reason
+  (`MobBridge: webview: dropped a message from <origin>: it came from an
+  iframe`). A same-origin iframe can still call the page's
+  `window.mob.send` through `parent`, as it can script the page; keep
+  untrusted content in `<iframe sandbox="allow-scripts">` (without
+  `allow-same-origin`) or on another origin. `window.mob.send` is
   unchanged. On an Android System WebView older than 83 there is no bridge
   at all (logged once); pages still load. The rule is unit-tested in
   `MobWebViewLifecycleTest.kt`. mob makes iOS drop iframe messages too
   (mob MOB-634). **Needs a native rebuild** (`mix mob.deploy --native`). Existing
-  apps keep the hole until they make these edits:
+  apps keep the hole until they make these edits. If your app has no
+  `MobWebViewLifecycle.kt` (generated before 0.6.25), first apply 0.6.25's
+  WebView entry, which adds it and the `lifecycle` the steps below use; then:
   1. `android/app/build.gradle`, in `dependencies { … }`, add:
      ```groovy
      implementation 'androidx.webkit:webkit:1.18.0'
@@ -42,8 +53,10 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
          return prefixes.any { root.startsWith(it) || it.startsWith(root) }
      }
 
-     fun acceptsMessage(isMainFrame: Boolean, sourceOrigin: String): Boolean =
-         isMainFrame && allowsOrigin(sourceOrigin)
+     fun acceptsMessage(isMainFrame: Boolean, sourceOrigin: String, mainFrameUrl: String?): Boolean =
+         isMainFrame &&
+             if (sourceOrigin == "null") mainFrameUrl != null && allows(mainFrameUrl)
+             else allowsOrigin(sourceOrigin)
      ```
   3. `MobBridge.kt`: add the imports
      ```kotlin
@@ -66,15 +79,20 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
      ```kotlin
      if (mobWebMessageListenerSupported) {
          WebViewCompat.addWebMessageListener(this, "MobNative", setOf("*")) {
-                 _, message, sourceOrigin, isMainFrame, _ ->
+                 view, message, sourceOrigin, isMainFrame, _ ->
              val origin = sourceOrigin.toString()
              val json =
                  if (message.type == WebMessageCompat.TYPE_STRING) message.data else null
-             if (json != null && lifecycle.request.acceptsMessage(isMainFrame, origin)) {
+             val drop = when {
+                 !lifecycle.request.acceptsMessage(isMainFrame, origin, view.url) ->
+                     if (isMainFrame) "allow doesn't cover the page" else "it came from an iframe"
+                 json == null -> "it isn't a string"
+                 else -> null
+             }
+             if (drop == null && json != null) {
                  MobBridge.nativeDeliverWebViewMessage(0L, json)
              } else {
-                 val frame = if (isMainFrame) "main frame" else "iframe"
-                 Log.w("MobBridge", "webview: dropped a message from the $frame at $origin")
+                 Log.w("MobBridge", "webview: dropped a message from $origin: $drop")
              }
          }
      }

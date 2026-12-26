@@ -75,19 +75,33 @@ class MobWebViewLifecycleTest {
     fun onlyTheMainFrameOnAnAllowedOriginMessagesTheScreen() {
         val request = MobWebViewRequest.from(url, "https://allowed.example")
 
-        assertTrue(request.acceptsMessage(true, "https://allowed.example"))
-        assertFalse(request.acceptsMessage(false, "https://allowed.example"))
-        assertFalse(request.acceptsMessage(false, "https://ads.example"))
-        assertFalse(request.acceptsMessage(true, "https://unlisted.example"))
+        assertTrue(request.acceptsMessage(true, "https://allowed.example", "https://allowed.example/"))
+        assertFalse(request.acceptsMessage(false, "https://allowed.example", "https://allowed.example/"))
+        assertFalse(request.acceptsMessage(false, "https://ads.example", "https://allowed.example/"))
+        assertFalse(request.acceptsMessage(true, "https://unlisted.example", "https://unlisted.example/"))
+    }
+
+    @Test
+    fun opaqueOriginMainFrameIsJudgedByItsUrl() {
+        val request = MobWebViewRequest.from(
+            "file:///android_asset/index.html",
+            "file:///android_asset/",
+        )
+
+        assertTrue(request.acceptsMessage(true, "null", "file:///android_asset/index.html"))
+        assertFalse(request.acceptsMessage(true, "null", "file:///data/data/x/secret.html"))
+        assertFalse(request.acceptsMessage(true, "null", "data:text/html,<script>1</script>"))
+        assertFalse(request.acceptsMessage(true, "null", null))
+        assertFalse(request.acceptsMessage(false, "null", "file:///android_asset/index.html"))
     }
 
     @Test
     fun withoutAllowAnyMainFrameOriginMessagesButNoIframe() {
         val request = MobWebViewRequest.from(url, null)
 
-        assertTrue(request.acceptsMessage(true, "https://anything.example"))
-        assertTrue(request.acceptsMessage(true, "null"))
-        assertFalse(request.acceptsMessage(false, "https://anything.example"))
+        assertTrue(request.acceptsMessage(true, "https://anything.example", "https://anything.example/"))
+        assertTrue(request.acceptsMessage(true, "null", "file:///android_asset/index.html"))
+        assertFalse(request.acceptsMessage(false, "https://anything.example", "https://anything.example/"))
     }
 
     @Test
@@ -120,8 +134,8 @@ class MobWebViewLifecycleTest {
     fun blockEverythingPolicyAcceptsNoMessage() {
         val request = MobWebViewRequest.from(url, "\u0000")
 
-        assertFalse(request.acceptsMessage(true, "https://allowed.example"))
-        assertFalse(request.acceptsMessage(true, "null"))
+        assertFalse(request.acceptsMessage(true, "https://allowed.example", "https://allowed.example/"))
+        assertFalse(request.acceptsMessage(true, "null", "file:///android_asset/index.html"))
     }
 
     @Test

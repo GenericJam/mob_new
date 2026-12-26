@@ -72,6 +72,59 @@ class MobWebViewLifecycleTest {
     }
 
     @Test
+    fun onlyTheMainFrameOnAnAllowedOriginMessagesTheScreen() {
+        val request = MobWebViewRequest.from(url, "https://allowed.example")
+
+        assertTrue(request.acceptsMessage(true, "https://allowed.example"))
+        assertFalse(request.acceptsMessage(false, "https://allowed.example"))
+        assertFalse(request.acceptsMessage(false, "https://ads.example"))
+        assertFalse(request.acceptsMessage(true, "https://unlisted.example"))
+    }
+
+    @Test
+    fun withoutAllowAnyMainFrameOriginMessagesButNoIframe() {
+        val request = MobWebViewRequest.from(url, null)
+
+        assertTrue(request.acceptsMessage(true, "https://anything.example"))
+        assertTrue(request.acceptsMessage(true, "null"))
+        assertFalse(request.acceptsMessage(false, "https://anything.example"))
+    }
+
+    @Test
+    fun originMatchesWhatTheNavigationPrefixesAdmit() {
+        val path = MobWebViewRequest.from(url, "https://a.com/app,http://10.0.2.2:8001/")
+
+        assertTrue(path.allowsOrigin("https://a.com"))
+        assertFalse(path.allowsOrigin("https://a.co"))
+        assertFalse(path.allowsOrigin("https://a.com:8443"))
+        assertFalse(path.allowsOrigin("http://a.com"))
+        assertTrue(path.allowsOrigin("http://10.0.2.2:8001"))
+        assertFalse(path.allowsOrigin("http://10.0.2.2:8002"))
+        assertFalse(path.allowsOrigin("http://10.0.2.2"))
+
+        val trailingSlash = MobWebViewRequest.from(url, "https://a.com/")
+        assertTrue(trailingSlash.allowsOrigin("https://a.com"))
+        assertFalse(trailingSlash.allowsOrigin("https://a.com.evil.net"))
+        assertFalse(trailingSlash.allowsOrigin("https://a.com:8443"))
+
+        // A bare host prefix admits every URL that starts with it, as
+        // navigation does: a.com.evil.net and any port of a.com.
+        val bare = MobWebViewRequest.from(url, "https://a.com")
+        assertTrue(bare.allows("https://a.com.evil.net/x"))
+        assertTrue(bare.allowsOrigin("https://a.com.evil.net"))
+        assertTrue(bare.allowsOrigin("https://a.com:8443"))
+        assertFalse(bare.allowsOrigin("https://b.com"))
+    }
+
+    @Test
+    fun blockEverythingPolicyAcceptsNoMessage() {
+        val request = MobWebViewRequest.from(url, "\u0000")
+
+        assertFalse(request.acceptsMessage(true, "https://allowed.example"))
+        assertFalse(request.acceptsMessage(true, "null"))
+    }
+
+    @Test
     fun ordinaryRerenderRetainsIdentityAndAppliesOnlyOnce() {
         val first = MobWebViewRequest.from(url, "https://allowed.example")
         val rerender = MobWebViewRequest.from(url, "https://allowed.example")

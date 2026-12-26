@@ -83,6 +83,23 @@ defmodule MobNew.Templates.AndroidWebViewAllowTest do
     assert has?(lifecycle, ~s|allowedPrefixes = allow?.takeUnless { it.isEmpty() }?.split(",")|)
   end
 
+  test "the JS bridge delivers only messages the request accepts (MOB-634)", %{
+    webview: webview
+  } do
+    # addJavascriptInterface reaches every frame and can't tell them apart.
+    refute Regex.match?(~r/\baddJavascriptInterface\s*\(/, code_only(webview))
+
+    assert has?(webview, """
+           if (mobWebMessageListenerSupported) {
+               WebViewCompat.addWebMessageListener(this, "MobNative", setOf("*")) {
+           """)
+
+    assert has?(webview, """
+           if (json != null && lifecycle.request.acceptsMessage(isMainFrame, origin)) {
+               MobBridge.nativeDeliverWebViewMessage(0L, json)
+           """)
+  end
+
   test "reads allow from the node and ignores an empty URL", %{webview: webview} do
     assert has?(webview, ~s|url = node.props["url"] as? String|)
     assert has?(webview, ~s|allow = node.props["allow"] as? String|)
@@ -109,7 +126,7 @@ defmodule MobNew.Templates.AndroidWebViewAllowTest do
     for cleanup <- [
           "if (MobBridge.webView === wv) MobBridge.webView = null",
           "filePathCallback.value?.onReceiveValue(null)",
-          "wv.removeJavascriptInterface(\"MobNative\")",
+          "WebViewCompat.removeWebMessageListener(wv, \"MobNative\")",
           "wv.stopLoading()",
           "wv.webViewClient = android.webkit.WebViewClient()",
           "wv.webChromeClient = null",

@@ -8,6 +8,88 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
+## [Unreleased]
+
+### Security
+- **Android: only the WebView's main-frame page can message the screen
+  (mob MOB-634).** The JS bridge was an `addJavascriptInterface` object,
+  which Android injects into every frame, and Android never asks the app
+  about HTTP(S) iframe navigations: any iframe on an allowed page (an ad, an
+  embedded player, user content, from any origin) could call
+  `MobNative.postMessage(...)`, and the screen got `{:webview, :message,
+  data}` as if the app's page had sent it. The bridge is now androidx.webkit's
+  `WebViewCompat.addWebMessageListener`, which reports the sending frame and
+  its origin. A message is delivered only from the main frame, and, when
+  `allow` is set, only from an origin some `allow` prefix covers (a
+  main-frame form POST isn't checked against `allow` by Android, so it can
+  reach an unlisted page). Others are dropped and logged (`MobBridge:
+  webview: dropped a message from the iframe at …`). `window.mob.send` is
+  unchanged. On an Android System WebView older than 83 there is no bridge
+  at all (logged once); pages still load. The rule is unit-tested in
+  `MobWebViewLifecycleTest.kt`. mob makes iOS drop iframe messages too
+  (mob MOB-634). **Needs a native rebuild** (`mix mob.deploy --native`). Existing
+  apps keep the hole until they make these edits:
+  1. `android/app/build.gradle`, in `dependencies { … }`, add:
+     ```groovy
+     implementation 'androidx.webkit:webkit:1.18.0'
+     ```
+  2. `android/app/src/main/java/<package path>/MobWebViewLifecycle.kt`, in
+     `MobWebViewRequest`, after `fun allows(url: String)`, add:
+     ```kotlin
+     fun allowsOrigin(origin: String): Boolean {
+         val prefixes = allowedPrefixes ?: return true
+         val root = "$origin/"
+         return prefixes.any { root.startsWith(it) || it.startsWith(root) }
+     }
+
+     fun acceptsMessage(isMainFrame: Boolean, sourceOrigin: String): Boolean =
+         isMainFrame && allowsOrigin(sourceOrigin)
+     ```
+  3. `MobBridge.kt`: add the imports
+     ```kotlin
+     import androidx.webkit.WebMessageCompat
+     import androidx.webkit.WebViewCompat
+     import androidx.webkit.WebViewFeature
+     ```
+     and, just above `private fun MobWebView(`'s `@Composable`, add:
+     ```kotlin
+     private val mobWebMessageListenerSupported: Boolean by lazy {
+         WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER).also { supported ->
+             if (!supported) {
+                 Log.w("MobBridge", "webview: this WebView has no web message listener (needs 83+); window.mob.send is not connected")
+             }
+         }
+     }
+     ```
+     In `MobWebViewSlot`'s `factory`, replace the whole
+     `addJavascriptInterface(object : Any() { … }, "MobNative")` call with:
+     ```kotlin
+     if (mobWebMessageListenerSupported) {
+         WebViewCompat.addWebMessageListener(this, "MobNative", setOf("*")) {
+                 _, message, sourceOrigin, isMainFrame, _ ->
+             val origin = sourceOrigin.toString()
+             val json =
+                 if (message.type == WebMessageCompat.TYPE_STRING) message.data else null
+             if (json != null && lifecycle.request.acceptsMessage(isMainFrame, origin)) {
+                 MobBridge.nativeDeliverWebViewMessage(0L, json)
+             } else {
+                 val frame = if (isMainFrame) "main frame" else "iframe"
+                 Log.w("MobBridge", "webview: dropped a message from the $frame at $origin")
+             }
+         }
+     }
+     ```
+     and in its `onRelease`, replace `wv.removeJavascriptInterface("MobNative")`
+     with:
+     ```kotlin
+     if (mobWebMessageListenerSupported) {
+         WebViewCompat.removeWebMessageListener(wv, "MobNative")
+     }
+     ```
+  4. Optionally copy the new cases of `MobWebViewLifecycleTest.kt` from a
+     newly generated app (`mix mob.new tmp_app`) and change its first line to
+     your app's `package`.
+
 ## [0.6.32] - 2026-12-18
 
 ### Changed

@@ -42,6 +42,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import android.util.Log
 import android.media.AudioManager
 import java.util.UUID
@@ -6523,6 +6526,17 @@ private val MOB_JS_SHIM = """
 })();
 """.trimIndent()
 
+// The JS bridge needs Android System WebView 83+ (WebViewCompat's web message
+// listener). Checked once per process; on an older WebView pages load but
+// can't message the screen.
+private val mobWebMessageListenerSupported: Boolean by lazy {
+    WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER).also { supported ->
+        if (!supported) {
+            Log.w("MobBridge", "webview: this WebView has no web message listener (needs 83+); window.mob.send is not connected")
+        }
+    }
+}
+
 @Composable
 private fun MobWebView(node: MobNode, modifier: Modifier) {
     val request = MobWebViewRequest.from(
@@ -6587,12 +6601,24 @@ private fun MobWebViewSlot(
                     settings.domStorageEnabled = true
                     settings.useWideViewPort = true
                     settings.loadWithOverviewMode = true
-                    addJavascriptInterface(object : Any() {
-                        @android.webkit.JavascriptInterface
-                        fun postMessage(json: String) {
-                            MobBridge.nativeDeliverWebViewMessage(0L, json)
+                    // window.mob.send → MobNative.postMessage. Injected into
+                    // every frame (no origin rule fits `allow`'s URL prefixes),
+                    // so the listener keeps only the main frame's messages, from
+                    // an origin `allow` admits (MOB-634). Runs on the UI thread.
+                    if (mobWebMessageListenerSupported) {
+                        WebViewCompat.addWebMessageListener(this, "MobNative", setOf("*")) {
+                                _, message, sourceOrigin, isMainFrame, _ ->
+                            val origin = sourceOrigin.toString()
+                            val json =
+                                if (message.type == WebMessageCompat.TYPE_STRING) message.data else null
+                            if (json != null && lifecycle.request.acceptsMessage(isMainFrame, origin)) {
+                                MobBridge.nativeDeliverWebViewMessage(0L, json)
+                            } else {
+                                val frame = if (isMainFrame) "main frame" else "iframe"
+                                Log.w("MobBridge", "webview: dropped a message from the $frame at $origin")
+                            }
                         }
-                    }, "MobNative")
+                    }
                     webViewClient = object : android.webkit.WebViewClient() {
                         override fun onPageFinished(view: android.webkit.WebView, pageUrl: String) {
                             view.evaluateJavascript(MOB_JS_SHIM, null)
@@ -6655,7 +6681,9 @@ private fun MobWebViewSlot(
                     if (MobBridge.webView === wv) MobBridge.webView = null
                     filePathCallback.value?.onReceiveValue(null)
                     filePathCallback.value = null
-                    wv.removeJavascriptInterface("MobNative")
+                    if (mobWebMessageListenerSupported) {
+                        WebViewCompat.removeWebMessageListener(wv, "MobNative")
+                    }
                     wv.stopLoading()
                     wv.webViewClient = android.webkit.WebViewClient()
                     wv.webChromeClient = null

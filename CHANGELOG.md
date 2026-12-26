@@ -8,6 +8,105 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
+## [Unreleased]
+
+### Security
+- **Android: only the WebView's main-frame page can message the screen
+  (mob MOB-634).** The JS bridge was an `addJavascriptInterface` object,
+  which Android injects into every frame, and Android never asks the app
+  about HTTP(S) iframe navigations: any iframe on an allowed page (an ad, an
+  embedded player, user content, from any origin) could call
+  `MobNative.postMessage(...)`, and the screen got `{:webview, :message,
+  data}` as if the app's page had sent it. The bridge is now androidx.webkit's
+  `WebViewCompat.addWebMessageListener`, which reports the sending frame and
+  its origin. A message is delivered only from the main frame, and, when
+  `allow` is set, only from an origin some `allow` prefix covers (a
+  main-frame form POST isn't checked against `allow` by Android, so it can
+  reach an unlisted page). With `allow` set, a `file:` or `content:` page
+  can't message the screen (its origin is opaque); serve local content over
+  `https://` with `WebViewAssetLoader`. Origins are compared in canonical
+  form, so write `allow` prefixes that way:
+  lowercase scheme and host, no default port (`:443`, `:80`), punycode for
+  a non-ASCII host; a page loaded through a non-canonical prefix can't
+  message the screen. Others are dropped and logged with the reason
+  (`MobBridge: webview: dropped a message from <origin>: it came from an
+  iframe`). A same-origin iframe can still call the page's
+  `window.mob.send` through `parent`, as it can script the page; keep
+  untrusted content in `<iframe sandbox="allow-scripts">` (without
+  `allow-same-origin`) or on another origin. `window.mob.send` is
+  unchanged. On an Android System WebView older than 83 there is no bridge
+  at all (logged once); pages still load. The rule is unit-tested in
+  `MobWebViewLifecycleTest.kt`. mob makes iOS drop iframe messages too
+  (mob MOB-634). **Needs a native rebuild** (`mix mob.deploy --native`). Existing
+  apps keep the hole until they make these edits. If your app has no
+  `MobWebViewLifecycle.kt` (generated before 0.6.25), first apply 0.6.25's
+  WebView entry, which adds it and the `lifecycle` the steps below use; then:
+  1. `android/app/build.gradle`, in `dependencies { … }`, add:
+     ```groovy
+     implementation 'androidx.webkit:webkit:1.18.0'
+     ```
+  2. `android/app/src/main/java/<package path>/MobWebViewLifecycle.kt`, in
+     `MobWebViewRequest`, after `fun allows(url: String)`, add:
+     ```kotlin
+     fun allowsOrigin(origin: String): Boolean {
+         val prefixes = allowedPrefixes ?: return true
+         val root = "$origin/"
+         return prefixes.any { root.startsWith(it) || it.startsWith(root) }
+     }
+
+     fun acceptsMessage(isMainFrame: Boolean, sourceOrigin: String): Boolean =
+         isMainFrame && allowsOrigin(sourceOrigin)
+     ```
+  3. `MobBridge.kt`: add the imports
+     ```kotlin
+     import androidx.webkit.WebMessageCompat
+     import androidx.webkit.WebViewCompat
+     import androidx.webkit.WebViewFeature
+     ```
+     and, just above `private fun MobWebView(`'s `@Composable`, add:
+     ```kotlin
+     private val mobWebMessageListenerSupported: Boolean by lazy {
+         WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER).also { supported ->
+             if (!supported) {
+                 Log.w("MobBridge", "webview: this WebView has no web message listener (needs 83+); window.mob.send is not connected")
+             }
+         }
+     }
+     ```
+     In `MobWebViewSlot`'s `factory`, replace the whole
+     `addJavascriptInterface(object : Any() { … }, "MobNative")` call with:
+     ```kotlin
+     if (mobWebMessageListenerSupported) {
+         WebViewCompat.addWebMessageListener(this, "MobNative", setOf("*")) {
+                 _, message, sourceOrigin, isMainFrame, _ ->
+             val origin = sourceOrigin.toString()
+             val json =
+                 if (message.type == WebMessageCompat.TYPE_STRING) message.data else null
+             val drop = when {
+                 !lifecycle.request.acceptsMessage(isMainFrame, origin) ->
+                     if (isMainFrame) "allow doesn't cover the page" else "it came from an iframe"
+                 json == null -> "it isn't a string"
+                 else -> null
+             }
+             if (drop == null && json != null) {
+                 MobBridge.nativeDeliverWebViewMessage(0L, json)
+             } else {
+                 Log.w("MobBridge", "webview: dropped a message from $origin: $drop")
+             }
+         }
+     }
+     ```
+     and in its `onRelease`, replace `wv.removeJavascriptInterface("MobNative")`
+     with:
+     ```kotlin
+     if (mobWebMessageListenerSupported) {
+         WebViewCompat.removeWebMessageListener(wv, "MobNative")
+     }
+     ```
+  4. Optionally copy the new cases of `MobWebViewLifecycleTest.kt` from a
+     newly generated app (`mix mob.new tmp_app`) and change its first line to
+     your app's `package`.
+
 ## [0.6.32] - 2026-12-18
 
 ### Changed

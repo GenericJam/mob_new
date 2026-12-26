@@ -155,6 +155,13 @@ dependencies {
     implementation 'androidx.media3:media3-exoplayer:1.3.1'
     implementation 'androidx.media3:media3-ui:1.3.1'
 
+    // WebView's JS bridge (WebViewCompat.addWebMessageListener), which tells
+    // which frame and origin sent a message; addJavascriptInterface can't, and
+    // so let any iframe message the screen (MOB-634). 1.18.0 is the newest
+    // stable; its AAR needs compileSdk 33+ and minSdk 24, both under this
+    // template's 35 / 28.
+    implementation 'androidx.webkit:webkit:1.18.0'
+
     // JVM unit tests (test) — no device needed. `org.json` is stubbed out in
     // the Android SDK jar (every method throws), so a real implementation has
     // to be on the unit-test classpath for anything that touches JSONObject or

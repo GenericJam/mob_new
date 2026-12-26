@@ -83,6 +83,44 @@ defmodule MobNew.Templates.AndroidWebViewAllowTest do
     assert has?(lifecycle, ~s|allowedPrefixes = allow?.takeUnless { it.isEmpty() }?.split(",")|)
   end
 
+  test "the JS bridge delivers only messages the request accepts (MOB-634)", %{
+    webview: webview
+  } do
+    # addJavascriptInterface reaches every frame and can't tell them apart.
+    refute Regex.match?(~r/\baddJavascriptInterface\s*\(/, code_only(webview))
+
+    assert has?(webview, """
+           if (mobWebMessageListenerSupported) {
+               WebViewCompat.addWebMessageListener(this, "MobNative", setOf("*")) {
+           """)
+
+    assert has?(webview, """
+           !lifecycle.request.acceptsMessage(isMainFrame, origin) ->
+           """)
+
+    assert has?(webview, """
+           if (drop == null && json != null) {
+               MobBridge.nativeDeliverWebViewMessage(0L, json)
+           """)
+  end
+
+  test "a message is accepted only from the main frame on an origin allow covers", %{
+    lifecycle: lifecycle
+  } do
+    assert has?(lifecycle, """
+           fun allowsOrigin(origin: String): Boolean {
+               val prefixes = allowedPrefixes ?: return true
+               val root = "$origin/"
+               return prefixes.any { root.startsWith(it) || it.startsWith(root) }
+           }
+           """)
+
+    assert has?(lifecycle, """
+           fun acceptsMessage(isMainFrame: Boolean, sourceOrigin: String): Boolean =
+               isMainFrame && allowsOrigin(sourceOrigin)
+           """)
+  end
+
   test "reads allow from the node and ignores an empty URL", %{webview: webview} do
     assert has?(webview, ~s|url = node.props["url"] as? String|)
     assert has?(webview, ~s|allow = node.props["allow"] as? String|)
@@ -109,7 +147,7 @@ defmodule MobNew.Templates.AndroidWebViewAllowTest do
     for cleanup <- [
           "if (MobBridge.webView === wv) MobBridge.webView = null",
           "filePathCallback.value?.onReceiveValue(null)",
-          "wv.removeJavascriptInterface(\"MobNative\")",
+          "WebViewCompat.removeWebMessageListener(wv, \"MobNative\")",
           "wv.stopLoading()",
           "wv.webViewClient = android.webkit.WebViewClient()",
           "wv.webChromeClient = null",

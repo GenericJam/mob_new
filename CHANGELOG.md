@@ -22,9 +22,10 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   its origin. A message is delivered only from the main frame, and, when
   `allow` is set, only from an origin some `allow` prefix covers (a
   main-frame form POST isn't checked against `allow` by Android, so it can
-  reach an unlisted page). A `file:` or `content:` page, whose origin is
-  the opaque `"null"`, is judged by its URL against `allow` instead. Origins
-  are compared in canonical form, so write `allow` prefixes that way:
+  reach an unlisted page). With `allow` set, a `file:` or `content:` page
+  can't message the screen (its origin is opaque); serve local content over
+  `https://` with `WebViewAssetLoader`. Origins are compared in canonical
+  form, so write `allow` prefixes that way:
   lowercase scheme and host, no default port (`:443`, `:80`), punycode for
   a non-ASCII host; a page loaded through a non-canonical prefix can't
   message the screen. Others are dropped and logged with the reason
@@ -53,10 +54,8 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
          return prefixes.any { root.startsWith(it) || it.startsWith(root) }
      }
 
-     fun acceptsMessage(isMainFrame: Boolean, sourceOrigin: String, mainFrameUrl: String?): Boolean =
-         isMainFrame &&
-             if (sourceOrigin == "null") mainFrameUrl != null && allows(mainFrameUrl)
-             else allowsOrigin(sourceOrigin)
+     fun acceptsMessage(isMainFrame: Boolean, sourceOrigin: String): Boolean =
+         isMainFrame && allowsOrigin(sourceOrigin)
      ```
   3. `MobBridge.kt`: add the imports
      ```kotlin
@@ -79,12 +78,12 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
      ```kotlin
      if (mobWebMessageListenerSupported) {
          WebViewCompat.addWebMessageListener(this, "MobNative", setOf("*")) {
-                 view, message, sourceOrigin, isMainFrame, _ ->
+                 _, message, sourceOrigin, isMainFrame, _ ->
              val origin = sourceOrigin.toString()
              val json =
                  if (message.type == WebMessageCompat.TYPE_STRING) message.data else null
              val drop = when {
-                 !lifecycle.request.acceptsMessage(isMainFrame, origin, view.url) ->
+                 !lifecycle.request.acceptsMessage(isMainFrame, origin) ->
                      if (isMainFrame) "allow doesn't cover the page" else "it came from an iframe"
                  json == null -> "it isn't a string"
                  else -> null

@@ -95,7 +95,7 @@ defmodule MobNew.Templates.AndroidWebViewAllowTest do
            """)
 
     assert has?(webview, """
-           !lifecycle.request.acceptsMessage(isMainFrame, origin, view.url) ->
+           !lifecycle.request.acceptsMessage(isMainFrame, origin) ->
            """)
 
     assert has?(webview, """
@@ -116,10 +116,8 @@ defmodule MobNew.Templates.AndroidWebViewAllowTest do
            """)
 
     assert has?(lifecycle, """
-           fun acceptsMessage(isMainFrame: Boolean, sourceOrigin: String, mainFrameUrl: String?): Boolean =
-               isMainFrame &&
-                   if (sourceOrigin == "null") mainFrameUrl != null && allows(mainFrameUrl)
-                   else allowsOrigin(sourceOrigin)
+           fun acceptsMessage(isMainFrame: Boolean, sourceOrigin: String): Boolean =
+               isMainFrame && allowsOrigin(sourceOrigin)
            """)
   end
 

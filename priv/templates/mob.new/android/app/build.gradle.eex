@@ -162,6 +162,12 @@ dependencies {
     // template's 35 / 28.
     implementation 'androidx.webkit:webkit:1.18.0'
 
+    // Jetpack WindowManager: a foldable's FoldingFeatures, which MobFold.kt
+    // reports to mob as assigns.reserved_regions and Mob.Hinge (MOB-635).
+    // 1.5.1 is the newest stable; its AAR needs compileSdk 34 and AGP 8.1.1,
+    // both under this template's 35 / 9.3.3.
+    implementation 'androidx.window:window:1.5.1'
+
     // JVM unit tests (test) — no device needed. `org.json` is stubbed out in
     // the Android SDK jar (every method throws), so a real implementation has
     // to be on the unit-test classpath for anything that touches JSONObject or

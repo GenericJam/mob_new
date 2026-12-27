@@ -24,7 +24,9 @@ defmodule <%= module_name %>.DuoScreen do
   without that module, or without `ios_side_insets/1` in it, needs them
   copied from a newly generated app's `showcase/kit.ex`. On Android, an app
   generated before mob_new 0.6.32 also needs that release's `MobArrangement.kt`
-  steps, or a regular-width window draws nothing for the `<Arrangement>`.
+  steps, or a regular-width window draws nothing for the `<Arrangement>`, and
+  one generated before 0.6.34 needs that release's `MobFold.kt` steps for the
+  badge to show an Android foldable's fold.
   """
   use Mob.Screen
 
@@ -309,7 +311,9 @@ defmodule <%= module_name %>.DuoScreen do
   # The fold state, from the hinge when the device reports one (iPhone Duo
   # on iOS 27.1 and later), else from the reserved regions: a `:division`
   # region means the window spans a fold, active while the device is partly
-  # folded. Android reports neither yet, so it reads "no fold".
+  # folded. An Android foldable reports both (mob 0.9.47 and MobFold.kt); one
+  # without a hinge-angle sensor has regions only, and a device without a
+  # fold reads "no fold".
   def fold_label(%{status: :closed}, _regions), do: "closed (hinge)"
 
   def fold_label(%{status: :partially_open, angle: angle}, _regions),

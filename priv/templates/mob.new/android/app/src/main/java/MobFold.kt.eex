@@ -6,6 +6,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
+import android.util.Log
 import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
@@ -59,11 +60,16 @@ internal class MobFold(private val activity: ComponentActivity) : SensorEventLis
      */
     fun onStart() {
         val sensor = hingeSensor ?: return
-        sensorManager?.registerListener(this, sensor, MOB_HINGE_SAMPLING_US)
+        if (sensorManager?.registerListener(this, sensor, MOB_HINGE_SAMPLING_US) != true) {
+            Log.w("MobFold", "hinge-angle sensor did not register; no hinge reading")
+        }
     }
 
+    /** NaN tells mob the angle is unknown until the sensor reports again. */
     fun onStop() {
-        sensorManager?.unregisterListener(this)
+        val sensor = hingeSensor ?: return
+        sensorManager?.unregisterListener(this, sensor)
+        MobBridge.nativeNotifyHingeAngle(Double.NaN)
     }
 
     /**

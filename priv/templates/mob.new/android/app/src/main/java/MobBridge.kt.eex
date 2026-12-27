@@ -1722,6 +1722,16 @@ object MobBridge {
     /** JNI bridge — implemented in beam_jni.c. */
     @JvmStatic external fun nativeNotifyColorScheme(scheme: String)
 
+    /**
+     * The window's folds and whether it fills the default display, from
+     * MobFold.kt (MOB-635); beam_jni.c hands them to mob's
+     * mob_notify_window_layout. `folds` is mobFoldInts's array.
+     */
+    @JvmStatic external fun nativeNotifyWindowLayout(folds: IntArray, density: Double, fillsDisplay: Boolean)
+
+    /** A hinge-angle sensor reading in degrees, from MobFold.kt (MOB-635). */
+    @JvmStatic external fun nativeNotifyHingeAngle(degrees: Double)
+
     // ── Native frame timing (Mob.RenderStats.native_*) ───────────────────────
     //
     // `Mob.RenderStats` can already time the BEAM half of a render. It cannot

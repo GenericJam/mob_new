@@ -352,8 +352,10 @@ defmodule MobNew.ProjectGeneratorTest do
       # 0.9.42 re-reads Android insets after a rotation, which the template's
       # MainActivity relies on (#155); 0.9.40 exports mob_deliver_alert_answer.
       # 0.9.45 adds <Arrangement>, which the generated MobArrangement.kt renders;
-      # 0.9.46 adds Mob.Hinge, which the generated DuoScreen subscribes to.
-      assert content =~ ~s({:mob,     "~> 0.9.46"})
+      # 0.9.46 adds Mob.Hinge, which the generated DuoScreen subscribes to;
+      # 0.9.47 exports mob_notify_window_layout / mob_notify_hinge_angle, which
+      # beam_jni.c calls (MOB-635).
+      assert content =~ ~s({:mob,     "~> 0.9.47"})
       # mob_dev 0.7.44 passes the iOS SDK defines the build files apply
       # (MOB-201); 0.7.41 fixes `mix mob.install` on Windows (mob #306).
       assert content =~ ~s({:mob_dev, "~> 0.7.44", only: :dev, runtime: false})

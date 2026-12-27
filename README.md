@@ -212,9 +212,16 @@ Mob's guides cover the pieces:
   primary and secondary views and the size-class rule they follow.
 - [Size class](https://hexdocs.pm/mob/screen_lifecycle.html#size-class) and
   [reserved regions and the fold](https://hexdocs.pm/mob/screen_lifecycle.html#reserved-regions-and-the-fold):
-  what to lay out by, and how a screen's root keeps off an active fold.
-- [The hinge](https://hexdocs.pm/mob/screen_lifecycle.html#the-hinge): iPhone
-  Duo's hinge angle, for effects rather than layout.
+  what to lay out by, and how a screen's root keeps off an active fold (iOS;
+  on Android the fold is reported but nothing keeps clear of it yet,
+  MOB-636).
+- [The hinge](https://hexdocs.pm/mob/screen_lifecycle.html#the-hinge): a
+  foldable's hinge angle (iPhone Duo, an Android foldable), for effects
+  rather than layout.
+
+On Android, `MobFold.kt` reports the window's fold (Jetpack WindowManager)
+and the hinge-angle sensor to mob, which turns them into
+`assigns.reserved_regions` and `Mob.Hinge`.
 
 Apple's Tech Talk [Prepare your app for iPhone Duo](https://developer.apple.com/videos/play/tech-talks/111461/)
 explains the platform side.

@@ -8,6 +8,44 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Android foldables report the fold to mob (MOB-635).** New `MobFold.kt`
+  follows Jetpack WindowManager's `FoldingFeature`s for the window (while the
+  activity is started) and the hinge-angle sensor (16 ms sampling period,
+  `onStart` to `onStop`, telling mob the angle is unknown once stopped), and hands them to mob 0.9.47's
+  `mob_notify_window_layout` / `mob_notify_hinge_angle`, which fill
+  `assigns.reserved_regions` and `Mob.Hinge` on Android. The Foldables demo's
+  badge now shows an Android foldable's fold ("fully open, 180° (hinge)",
+  "partially open, 90° (hinge)", "closed (hinge)"). Android reports the fold
+  but doesn't keep anything clear of it yet (MOB-636). `MobFoldTest.kt`
+  unit-tests the array mob reads. **New apps require mob ~> 0.9.47**: older
+  mob doesn't export the two entry points and the Android native build fails
+  to link. **Existing apps** (after updating to mob 0.9.47, `mix deps.update
+  mob`), then rebuild with `mix mob.deploy --native`:
+  1. `android/app/build.gradle`, in `dependencies { … }`, add
+     `implementation 'androidx.window:window:1.5.1'`.
+  2. Copy `MobFold.kt` (and optionally `MobFoldTest.kt` into
+     `src/test/java/...`) from a newly generated app into your package
+     directory, keeping your `package` line.
+  3. `MobBridge.kt`, after `nativeNotifyColorScheme`, add:
+     ```kotlin
+     @JvmStatic external fun nativeNotifyWindowLayout(folds: IntArray, density: Double, fillsDisplay: Boolean)
+     @JvmStatic external fun nativeNotifyHingeAngle(degrees: Double)
+     ```
+  4. `android/app/src/main/jni/beam_jni.c`, after
+     `Java_..._MobBridge_nativeNotifyColorScheme`, add the
+     `nativeNotifyWindowLayout` and `nativeNotifyHingeAngle` functions from a
+     newly generated app's `beam_jni.c` (they call `mob_notify_window_layout`
+     and `mob_notify_hinge_angle`).
+  5. `MainActivity.kt`: add `private var mobFold: MobFold? = null`; in
+     `onCreate`, after `registerNetworkCallback()`, add
+     `mobFold = MobFold(this).also { it.start() }`; call `mobFold?.onStart()`
+     after `super.onStart()`, `mobFold?.onStop()` first in `onStop()`, and
+     `mobFold?.onConfigurationChanged()` in `onConfigurationChanged` after
+     `MobBridge.notifyColorSchemeChanged(scheme)`.
+
 ## [0.6.33] - 2026-12-26
 
 ### Security

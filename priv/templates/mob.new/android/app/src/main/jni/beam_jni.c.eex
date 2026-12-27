@@ -300,6 +300,26 @@ Java_<%= jni_package %>_MobBridge_nativeNotifyColorScheme(JNIEnv* env, jclass cl
     }
 }
 
+// Called from MobFold.kt (MOB-635) with the window's FoldingFeatures packed six
+// ints each, the display density and whether the window fills the default
+// display. mob_notify_window_layout is exported by mob_nif.zig (mob >= 0.9.47).
+JNIEXPORT void JNICALL
+Java_<%= jni_package %>_MobBridge_nativeNotifyWindowLayout(JNIEnv* env, jclass cls,
+    jintArray folds, jdouble density, jboolean fills_display) {
+    jsize count = folds ? (*env)->GetArrayLength(env, folds) : 0;
+    jint* ints = count > 0 ? (*env)->GetIntArrayElements(env, folds, NULL) : NULL;
+    mob_notify_window_layout((const int32_t*)ints, ints ? (int)count : 0, density,
+        fills_display ? 1 : 0);
+    if (ints) (*env)->ReleaseIntArrayElements(env, folds, ints, JNI_ABORT);
+}
+
+// Called from MobFold.kt's hinge-angle sensor listener (MOB-635), in degrees.
+JNIEXPORT void JNICALL
+Java_<%= jni_package %>_MobBridge_nativeNotifyHingeAngle(JNIEnv* env, jclass cls,
+    jdouble degrees) {
+    mob_notify_hinge_angle(degrees);
+}
+
 // ── Device capability result delivery ────────────────────────────────────
 // Called from MobBridge when async results are ready.
 

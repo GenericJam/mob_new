@@ -51,7 +51,10 @@ defmodule MobNew.Templates.AndroidArrangementTest do
     code = @arrangement |> File.read!() |> code_only()
 
     assert code =~ "val fold = LocalMobScreenFold.current"
-    assert code =~ "Modifier.onPlaced { frame = fold.rectOf(it) }"
+    # Globally positioned: an ancestor's move re-measures the band (onPlaced
+    # misses it); a fresh frame whenever the fold comes or goes.
+    assert code =~ "Modifier.onGloballyPositioned { frame = fold.rectOf(it) }"
+    assert code =~ "var frame by remember(fold != null) { mutableStateOf<MobFoldRect?>(null) }"
 
     assert code =~
              "val atFold = band?.let { mobArrangementAtFold(style, axes, constraints.maxWidth, constraints.maxHeight, it) }"

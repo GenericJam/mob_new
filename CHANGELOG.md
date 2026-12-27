@@ -39,22 +39,28 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
      directory, and replace `MobArrangement.kt` with the new one, keeping
      your `package` line (optionally also `MobFoldLayoutTest.kt` and
      `MobArrangementTest.kt` into `src/test/java/...`).
-  2. `MobBridge.kt`:
+  2. `MobBridge.kt` (each piece is in a newly generated app's `MobBridge.kt`):
+     - add `import androidx.compose.ui.BiasAlignment` and
+       `import androidx.compose.runtime.CompositionLocalProvider`;
      - after `val themeColors: State<Map<String, Long>?> get() =
-       _themeColors`, add the `_activeDivision` / `activeDivision` state and
-       `refreshActiveDivision()` from a newly generated app's `MobBridge`;
-     - after `nativeNotifyHingeAngle`, add
+       _themeColors`, add the `_activeDivision` / `activeDivision` state,
+       `refreshActiveDivision()` and its private `contentEqualsNullable`
+       helper;
+     - replace `nativeNotifyWindowLayout`'s declaration with the new one,
+       which also takes `windowWidth: Int, windowHeight: Int` (mob 0.9.48
+       clips the fold's band to the window), and after
+       `nativeNotifyHingeAngle` add
        `@JvmStatic external fun nativeActiveDivision(): DoubleArray?`;
      - after `fun RenderNode(...)`, add `fun RenderScreenRoot(...)`, give
        `RenderNodeInner` a third parameter `screenRoot: Boolean = false`,
        and replace its `"column"`, `"row"` and `"box"` branches with the
-       new ones (the screen root's go through `MobFoldStack` /
+       new ones (the screen root's go through `MobRootStack` /
        `MobFoldBox`);
-     - after `rowAlignProp`, add `rowAlignBias`, and add
-       `import androidx.compose.ui.BiasAlignment`.
-     - replace `nativeNotifyWindowLayout`'s declaration with the new one,
-       which also takes `windowWidth: Int, windowHeight: Int` (mob 0.9.48
-       clips the fold's band to the window).
+     - after `rowAlignProp`, add `MobRootStack` and `rowAlignBias`;
+     - in the anchored panel's `Popup { … }` and in `MobSheet`'s content
+       `Column { … }`, wrap the children in
+       `CompositionLocalProvider(LocalMobScreenFold provides null) { … }`
+       (another window: the screen's fold band doesn't apply there).
   3. `MobFold.kt`, in `report()`, pass `current.width(), current.height()`
      as the last two arguments of `MobBridge.nativeNotifyWindowLayout(...)`,
      and after that call add `MobBridge.refreshActiveDivision()`.
@@ -70,8 +76,9 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
        `val slot = remember { MobScreenSlot() }`;
      - before the screen's `Box(Modifier.fillMaxSize().graphicsLayer { … }`,
        add the `density` / `division` / `screenFold` lines, add
-       `.onPlaced { slot.coordinates = it }` right after its
-       `.graphicsLayer { … }`, and wrap its `NavScreen(shown)` in
+       `.onPlaced { slot.coordinates = it }` after its
+       `.background(MaterialTheme.colorScheme.background)` (inside the
+       `.graphicsLayer { … }`), and wrap its `NavScreen(shown)` in
        `CompositionLocalProvider(LocalMobScreenFold provides screenFold) { … }`;
      - in `NavScreen`, call `RenderScreenRoot(node, modifier = …)` instead
        of `RenderNode(node, modifier = …)`;

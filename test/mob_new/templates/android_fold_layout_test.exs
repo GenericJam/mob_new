@@ -109,4 +109,20 @@ defmodule MobNew.Templates.AndroidFoldLayoutTest do
     assert File.read!(test) =~ "package com.example.genapp"
     refute File.read!(source) =~ "<%="
   end
+
+  test "a sheet or an anchored panel, another window, gets no fold band" do
+    bridge = @bridge |> File.read!() |> code_only()
+    layout = @layout |> File.read!() |> code_only()
+
+    # Compose can't relate coordinates across windows (it throws), and the
+    # screen slot's band means nothing there.
+    assert bridge =~
+             "CompositionLocalProvider(LocalMobScreenFold provides null) { Box(modifier = Modifier.widthIn(max = maxW).heightIn(max = maxH)) { RenderNode(panel) } }"
+
+    assert bridge =~
+             "CompositionLocalProvider(LocalMobScreenFold provides null) { mobChildKeys(node.children).let { keys ->"
+
+    assert layout =~
+             "if (slot.findRootCoordinates() !== coordinates.findRootCoordinates()) return null"
+  end
 end

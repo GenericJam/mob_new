@@ -13,6 +13,7 @@ import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MultiMeasureLayout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -328,7 +329,12 @@ private class MobStackPass(
                 weightedSpace += main[i]
                 crossSpace = max(crossSpace, cross[i])
             }
-            weightedSpace = (weightedSpace + spacingTotal).coerceIn(0, mainMax - fixedSpace).toInt()
+            // Compose's Column never has fixedSpace past mainMax. A group re-laid
+            // out after a fold split can: children it keeps at their size (an
+            // exempt Spacer or Scroll crossing the band's near edge) may exceed
+            // the region. The weighted children then get nothing, as in an
+            // overflowing iOS stack, rather than an empty range.
+            weightedSpace = (weightedSpace + spacingTotal).coerceIn(0, (mainMax - fixedSpace).coerceAtLeast(0)).toInt()
         }
         mainSize = max((fixedSpace + weightedSpace).coerceAtLeast(0).toInt(), mainMin)
     }
@@ -440,10 +446,15 @@ internal class MobScreenSlot {
 /** The window's active division, in the screen slot's coordinates (px). */
 @Immutable
 internal class MobScreenFold(val division: MobFoldRect, val slot: MobScreenSlot) {
-    /** Where `coordinates` sit in the slot, or null before either is placed. */
+    /**
+     * Where `coordinates` sit in the slot, or null before either is placed and
+     * for a layout in another window (a sheet, a popup), which the slot's band
+     * says nothing about; Compose can't relate two hierarchies anyway.
+     */
     fun rectOf(coordinates: LayoutCoordinates): MobFoldRect? {
         val slot = slot.coordinates ?: return null
         if (!slot.isAttached || !coordinates.isAttached) return null
+        if (slot.findRootCoordinates() !== coordinates.findRootCoordinates()) return null
         val at = slot.localPositionOf(coordinates, Offset.Zero)
         return MobFoldRect(at.x, at.y, at.x + coordinates.size.width, at.y + coordinates.size.height)
     }
@@ -506,7 +517,9 @@ private fun mobRootBand(fold: MobScreenFold?, frame: MutableState<MobFoldRect?>,
  */
 @Composable
 private fun mobRootFrame(fold: MobScreenFold?): Pair<MutableState<MobFoldRect?>, Modifier> {
-    val frame = remember { mutableStateOf<MobFoldRect?>(null) }
+    // A fresh frame when the fold comes or goes, so a returning fold never
+    // pairs with the rect from before it went (a rotation in between).
+    val frame = remember(fold != null) { mutableStateOf<MobFoldRect?>(null) }
     val tracking = if (fold == null) Modifier else Modifier.onPlaced { frame.value = fold.rectOf(it) }
     return frame to tracking
 }

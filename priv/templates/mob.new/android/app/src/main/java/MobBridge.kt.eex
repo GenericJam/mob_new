@@ -222,6 +222,7 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -5368,7 +5369,11 @@ private fun MobAnchored(node: MobNode, modifier: Modifier) {
                     clippingEnabled = false,
                 ),
         ) {
-            Box(modifier = Modifier.widthIn(max = maxW).heightIn(max = maxH)) { RenderNode(panel) }
+            // A panel is its own window: the screen slot's fold band doesn't
+            // apply to it (MOB-636).
+            CompositionLocalProvider(LocalMobScreenFold provides null) {
+                Box(modifier = Modifier.widthIn(max = maxW).heightIn(max = maxH)) { RenderNode(panel) }
+            }
         }
     }
 }
@@ -7360,8 +7365,12 @@ private fun MobSheet(node: MobNode, presentation: MobSheetPresentationState) {
                     .then(contentModifier)
                     .fillMaxWidth()
             ) {
-                mobChildKeys(node.children).let { keys ->
-                    node.children.forEachIndexed { i, child -> key(keys[i]) { RenderNode(child) } }
+                // The sheet is its own window: the screen slot's fold band
+                // doesn't apply to it (MOB-636).
+                CompositionLocalProvider(LocalMobScreenFold provides null) {
+                    mobChildKeys(node.children).let { keys ->
+                        node.children.forEachIndexed { i, child -> key(keys[i]) { RenderNode(child) } }
+                    }
                 }
             }
         }

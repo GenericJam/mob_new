@@ -159,6 +159,20 @@ class MobFoldLayoutTest {
     }
 
     @Test
+    fun `kept sizes past the band's near edge leave the weighted child before it nothing, no crash`() {
+        // [weight, Spacer 250, block 240, weight, block 50] under a band at
+        // 245..285: the block (250..490) straddles and moves with what follows
+        // (290 of 315). Re-laid out before the band, the Spacer keeps its 250
+        // in a 245 region, so the weighted child before it gets 0.
+        val sized = Spec(MobFoldChild(exempt = true)) { minW, _, _, _ -> MobSize(minW, 250) }
+        val p = column(
+            weighted(), sized, block(240), weighted(), block(50),
+            band = band(MobFoldRect(0f, 245f, 400f, 285f)),
+        )
+        assertArrayEquals(intArrayOf(0, 0, 285, 525, 550), p.y)
+    }
+
+    @Test
     fun `weights share the rest as Compose's Column does, the rounding remainder to the first`() {
         val p = stack(true, listOf(weighted(), weighted(), weighted(), block(500)), band = null)
         // 100 px between three: 34, 33, 33.

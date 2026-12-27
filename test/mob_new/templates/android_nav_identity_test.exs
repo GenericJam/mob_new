@@ -208,7 +208,7 @@ defmodule MobNew.Templates.AndroidNavIdentityTest do
     # finds nothing, with no error anywhere.
     assert has?(
              main,
-             "CompositionLocalProvider( MobBridge.LocalSlotEpoch provides shown.navKey, LocalRenderEpoch provides shown.epoch, ) { RenderNode(node"
+             "CompositionLocalProvider( MobBridge.LocalSlotEpoch provides shown.navKey, LocalRenderEpoch provides shown.epoch, ) { RenderScreenRoot(node"
            ),
            "RenderNode must be INSIDE the epoch providers"
 

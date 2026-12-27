@@ -222,6 +222,7 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -259,6 +260,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.TextUnit
@@ -437,6 +439,23 @@ object MobBridge {
     // call `Color(it)` directly.
     private val _themeColors = mutableStateOf<Map<String, Long>?>(null)
     val themeColors: State<Map<String, Long>?> get() = _themeColors
+
+    // The window's active division (MOB-636): its frame in window dp (x, y,
+    // width, height, margins included), or null while there is none. MobFold
+    // sets it from mob_active_division after every report, so the screen root
+    // and <Arrangement> keep clear of the band screens see in
+    // assigns.reserved_regions. Main thread only.
+    private val _activeDivision = mutableStateOf<DoubleArray?>(null)
+    val activeDivision: State<DoubleArray?> get() = _activeDivision
+
+    /** Re-read the active division from mob after MobFold reported a layout. */
+    fun refreshActiveDivision() {
+        val next = nativeActiveDivision()
+        if (!next.contentEqualsNullable(_activeDivision.value)) _activeDivision.value = next
+    }
+
+    private fun DoubleArray?.contentEqualsNullable(other: DoubleArray?): Boolean =
+        if (this == null) other == null else other != null && contentEquals(other)
 
     // Boot status shown until the first render (see StartupStatus in
     // MainActivity), the counterpart of iOS MobViewModel.startupPhase/Error.
@@ -1725,12 +1744,25 @@ object MobBridge {
     /**
      * The window's folds and whether it fills the default display, from
      * MobFold.kt (MOB-635); beam_jni.c hands them to mob's
-     * mob_notify_window_layout. `folds` is mobFoldInts's array.
+     * mob_notify_window_layout. `folds` is mobFoldInts's array; the window's
+     * size in pixels is what mob clips the fold's band to (MOB-636).
      */
-    @JvmStatic external fun nativeNotifyWindowLayout(folds: IntArray, density: Double, fillsDisplay: Boolean)
+    @JvmStatic external fun nativeNotifyWindowLayout(
+        folds: IntArray,
+        density: Double,
+        fillsDisplay: Boolean,
+        windowWidth: Int,
+        windowHeight: Int,
+    )
 
     /** A hinge-angle sensor reading in degrees, from MobFold.kt (MOB-635). */
     @JvmStatic external fun nativeNotifyHingeAngle(degrees: Double)
+
+    /**
+     * The window's active division from mob's mob_active_division (MOB-636):
+     * x, y, width, height in window dp, or null while none is active.
+     */
+    @JvmStatic external fun nativeActiveDivision(): DoubleArray?
 
     // ── Native frame timing (Mob.RenderStats.native_*) ───────────────────────
     //
@@ -4216,6 +4248,17 @@ fun RenderNode(node: MobNode, modifier: Modifier = Modifier) {
     RenderNodeInner(node, modifier.then(mobOffset(node.props)))
 }
 
+/**
+ * The screen's root node. A root Column, Row or Box keeps its direct children
+ * off an active fold (MOB-636, MobFoldLayout.kt); every other node renders as
+ * RenderNode does. Fixed for a given screen root, so a fold coming or going
+ * keeps the children's identity.
+ */
+@Composable
+fun RenderScreenRoot(node: MobNode, modifier: Modifier = Modifier) {
+    RenderNodeInner(node, modifier.then(mobOffset(node.props)), screenRoot = true)
+}
+
 private fun mobOffset(props: Map<String, Any?>): Modifier {
     val ox = floatProp(props, "offset_x") ?: 0f
     val oy = floatProp(props, "offset_y") ?: 0f
@@ -4560,7 +4603,7 @@ internal fun mobChildKeys(children: List<MobNode>): List<String> {
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun RenderNodeInner(node: MobNode, modifier: Modifier) {
+private fun RenderNodeInner(node: MobNode, modifier: Modifier, screenRoot: Boolean = false) {
     // Apply on_tap as a clickable modifier for any node type except button —
     // button installs its own onClick via the Button composable. Mirrors iOS,
     // where most node types pick up onTapGesture via .ifLet(node.onTap).
@@ -4908,7 +4951,9 @@ private fun RenderNodeInner(node: MobNode, modifier: Modifier) {
     val trackId = node.props["id"] as? String
     val m = if (trackId != null) base.then(MobBridge.frameTrackingModifier(trackId)) else base
     when (node.type) {
-        "column" -> Column(
+        // The screen's root Column or Row keeps its children off an active fold
+        // (MOB-636): MobRootStack.
+        "column" -> if (screenRoot) MobRootStack(node, m, vertical = true) else Column(
             modifier = m,
             verticalArrangement = Arrangement.spacedBy(
                 (floatProp(node.props, "gap") ?: 0f).dp
@@ -4924,7 +4969,7 @@ private fun RenderNodeInner(node: MobNode, modifier: Modifier) {
                 key(keys[i]) { RenderNode(child, childModifier) }
             }
         }
-        "row" -> Row(
+        "row" -> if (screenRoot) MobRootStack(node, m, vertical = false) else Row(
             modifier = m,
             horizontalArrangement = Arrangement.spacedBy(
                 (floatProp(node.props, "gap") ?: 0f).dp
@@ -4980,9 +5025,30 @@ private fun RenderNodeInner(node: MobNode, modifier: Modifier) {
             }
             val boxModifier = (if (hasWidth || explicitlyIntrinsic) m else m.fillMaxWidth())
                 .then(accessibilityModifier)
-            Box(modifier = boxModifier, contentAlignment = boxAlignProp(node.props)) {
-                mobChildKeys(node.children).let { keys ->
-                    node.children.forEachIndexed { i, child -> key(keys[i]) { RenderNode(child) } }
+            val alignment = boxAlignProp(node.props)
+            if (screenRoot) {
+                // The screen's root Box moves a child that would straddle an
+                // active fold beside it (MOB-636, MobFoldLayout.kt). Every
+                // alignment boxAlignProp gives is one of Alignment's
+                // BiasAlignments.
+                val bias = alignment as BiasAlignment
+                MobFoldBox(
+                    horizontalBias = bias.horizontalBias,
+                    verticalBias = bias.verticalBias,
+                    respectsFold = mobRespectsFold(node.props),
+                    modifier = boxModifier,
+                ) {
+                    mobChildKeys(node.children).let { keys ->
+                        node.children.forEachIndexed { i, child ->
+                            key(keys[i]) { RenderNode(child, Modifier.mobFoldChild(child, null)) }
+                        }
+                    }
+                }
+            } else {
+                Box(modifier = boxModifier, contentAlignment = alignment) {
+                    mobChildKeys(node.children).let { keys ->
+                        node.children.forEachIndexed { i, child -> key(keys[i]) { RenderNode(child) } }
+                    }
                 }
             }
         }
@@ -5303,7 +5369,11 @@ private fun MobAnchored(node: MobNode, modifier: Modifier) {
                     clippingEnabled = false,
                 ),
         ) {
-            Box(modifier = Modifier.widthIn(max = maxW).heightIn(max = maxH)) { RenderNode(panel) }
+            // A panel is its own window: the screen slot's fold band doesn't
+            // apply to it (MOB-636).
+            CompositionLocalProvider(LocalMobScreenFold provides null) {
+                Box(modifier = Modifier.widthIn(max = maxW).heightIn(max = maxH)) { RenderNode(panel) }
+            }
         }
     }
 }
@@ -7295,8 +7365,12 @@ private fun MobSheet(node: MobNode, presentation: MobSheetPresentationState) {
                     .then(contentModifier)
                     .fillMaxWidth()
             ) {
-                mobChildKeys(node.children).let { keys ->
-                    node.children.forEachIndexed { i, child -> key(keys[i]) { RenderNode(child) } }
+                // The sheet is its own window: the screen slot's fold band
+                // doesn't apply to it (MOB-636).
+                CompositionLocalProvider(LocalMobScreenFold provides null) {
+                    mobChildKeys(node.children).let { keys ->
+                        node.children.forEachIndexed { i, child -> key(keys[i]) { RenderNode(child) } }
+                    }
                 }
             }
         }
@@ -8147,6 +8221,36 @@ private fun rowAlignProp(props: Map<String, Any?>): Alignment.Vertical =
         "top"    -> Alignment.Top
         "bottom" -> Alignment.Bottom
         else     -> Alignment.CenterVertically
+    }
+
+/**
+ * The screen's root Column (`vertical`) or Row: the same stack, laid out by
+ * MobFoldStack (MOB-636, MobFoldLayout.kt), which keeps its children off an
+ * active fold and reads each child's weight from Modifier.mobFoldChild.
+ */
+@Composable
+private fun MobRootStack(node: MobNode, modifier: Modifier, vertical: Boolean) {
+    MobFoldStack(
+        vertical = vertical,
+        spacingDp = floatProp(node.props, "gap") ?: 0f,
+        crossBias = if (vertical) -1f else rowAlignBias(node.props),
+        respectsFold = mobRespectsFold(node.props),
+        modifier = modifier,
+    ) {
+        val keys = mobChildKeys(node.children)
+        node.children.forEachIndexed { i, child ->
+            val childModifier = Modifier.mobFoldChild(child, mobChildWeight(child))
+            key(keys[i]) { RenderNode(child, childModifier) }
+        }
+    }
+}
+
+// rowAlignProp's bias, for the screen root's MobFoldStack.
+private fun rowAlignBias(props: Map<String, Any?>): Float =
+    when (props["align"] as? String) {
+        "top"    -> -1f
+        "bottom" -> 1f
+        else     -> 0f
     }
 
 /**

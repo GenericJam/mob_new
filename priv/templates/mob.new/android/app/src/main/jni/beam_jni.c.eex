@@ -301,16 +301,29 @@ Java_<%= jni_package %>_MobBridge_nativeNotifyColorScheme(JNIEnv* env, jclass cl
 }
 
 // Called from MobFold.kt (MOB-635) with the window's FoldingFeatures packed six
-// ints each, the display density and whether the window fills the default
-// display. mob_notify_window_layout is exported by mob_nif.zig (mob >= 0.9.47).
+// ints each, the display density, whether the window fills the default
+// display, and the window's size in pixels, which mob clips the fold's band to.
+// mob_notify_window_layout_sized is exported by mob_nif.zig (mob >= 0.9.48).
 JNIEXPORT void JNICALL
 Java_<%= jni_package %>_MobBridge_nativeNotifyWindowLayout(JNIEnv* env, jclass cls,
-    jintArray folds, jdouble density, jboolean fills_display) {
+    jintArray folds, jdouble density, jboolean fills_display, jint window_w, jint window_h) {
     jsize count = folds ? (*env)->GetArrayLength(env, folds) : 0;
     jint* ints = count > 0 ? (*env)->GetIntArrayElements(env, folds, NULL) : NULL;
-    mob_notify_window_layout((const int32_t*)ints, ints ? (int)count : 0, density,
-        fills_display ? 1 : 0);
+    mob_notify_window_layout_sized((const int32_t*)ints, ints ? (int)count : 0, density,
+        fills_display ? 1 : 0, window_w, window_h);
     if (ints) (*env)->ReleaseIntArrayElements(env, folds, ints, JNI_ABORT);
+}
+
+// The window's active division for the renderer (MOB-636): x, y, width,
+// height in window dp, or null while none is active. mob_active_division is
+// exported by mob_nif.zig (mob >= 0.9.48).
+JNIEXPORT jdoubleArray JNICALL
+Java_<%= jni_package %>_MobBridge_nativeActiveDivision(JNIEnv* env, jclass cls) {
+    double frame[4];
+    if (!mob_active_division(frame)) return NULL;
+    jdoubleArray out = (*env)->NewDoubleArray(env, 4);
+    if (out) (*env)->SetDoubleArrayRegion(env, out, 0, 4, frame);
+    return out;
 }
 
 // Called from MobFold.kt's hinge-angle sensor listener (MOB-635), in degrees.

@@ -1,6 +1,7 @@
 package <%= java_package %>
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -83,5 +84,59 @@ class MobArrangementTest {
                 mode(style = "overlay", axes = "horizontal", width = 600f, height = 400f, regular = regular)
             )
         }
+    }
+
+    // ── At an active fold (MOB-636): what Apple's view did on the half-open
+    //    iPhone Duo simulator (the decision record's MOB-203 addendum). Px; a
+    //    867 × 635 arrangement, a vertical band at 455..495 or a horizontal
+    //    one at 300..340. ─────────────────────────────────────────────────────
+
+    private val vertical = MobFoldBand(false, 455.5f, 495.5f)
+    private val horizontal = MobFoldBand(true, 300f, 340f)
+
+    private fun atFold(style: String? = "split", axes: String? = null, band: MobFoldBand) =
+        mobArrangementAtFold(style, axes, 867, 635, band)
+
+    @Test
+    fun splitPutsThePrimaryBeforeTheFoldAndTheSecondaryAfterIt() {
+        assertEquals(
+            MobArrangementAtFold(MobPane(0, 0, 455, 635), MobPane(496, 0, 371, 635)),
+            atFold(band = vertical),
+        )
+        assertEquals(
+            MobArrangementAtFold(MobPane(0, 0, 867, 300), MobPane(0, 340, 867, 295)),
+            atFold(band = horizontal),
+        )
+        // Automatic is split, at the fold too.
+        assertEquals(atFold(band = vertical), atFold(style = "automatic", band = vertical))
+    }
+
+    @Test
+    fun overlayPutsTheSecondaryBeforeTheFoldAndThePrimaryAfterIt() {
+        assertEquals(
+            MobArrangementAtFold(MobPane(496, 0, 371, 635), MobPane(0, 0, 455, 635)),
+            atFold(style = "overlay", band = vertical),
+        )
+        assertEquals(
+            MobArrangementAtFold(MobPane(0, 340, 867, 295), MobPane(0, 0, 867, 300)),
+            atFold(style = "overlay", band = horizontal),
+        )
+    }
+
+    @Test
+    fun axesRulingOutTheFoldsDirectionShowThePrimaryOnlyFillingTheArrangement() {
+        val primaryOnly = MobArrangementAtFold(MobPane(0, 0, 867, 635), null)
+        assertEquals(primaryOnly, atFold(axes = "vertical", band = vertical))
+        assertEquals(primaryOnly, atFold(axes = "horizontal", band = horizontal))
+        assertEquals(primaryOnly, atFold(style = "overlay", axes = "vertical", band = vertical))
+        assertEquals(atFold(band = vertical), atFold(axes = "horizontal", band = vertical))
+        assertEquals(atFold(band = horizontal), atFold(axes = "both", band = horizontal))
+    }
+
+    @Test
+    fun aFoldThatDoesntCrossTheArrangementLeavesTheSizeClassRule() {
+        assertNull(atFold(band = MobFoldBand(false, -40f, 0f)))
+        assertNull(atFold(band = MobFoldBand(false, 867f, 907f)))
+        assertNull(atFold(band = MobFoldBand(true, -20f, 20f)))
     }
 }

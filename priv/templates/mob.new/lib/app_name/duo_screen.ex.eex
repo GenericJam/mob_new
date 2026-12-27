@@ -103,7 +103,8 @@ defmodule <%= module_name %>.DuoScreen do
       # Hinge readings drive the badge only. Layout never reads the hinge:
       # it keys on the size class and the reserved regions, as Apple asks.
       # The subscription sends the reading at once and then each change; a
-      # device without a hinge (every other phone, Android) sends nothing.
+      # device without a hinge (every other phone, an Android foldable
+      # without a hinge-angle sensor) sends nothing.
       # A text badge needs no 60 Hz, so `throttle:` asks for 10 a second at
       # most; that also bounds the renders nobody sees while Detail covers
       # this screen, which stays subscribed.

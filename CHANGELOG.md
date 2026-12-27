@@ -8,17 +8,19 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
-## [Unreleased]
+## [0.6.34] - 2026-12-26
 
 ### Added
 - **Android foldables report the fold to mob (MOB-635).** New `MobFold.kt`
   follows Jetpack WindowManager's `FoldingFeature`s for the window (while the
   activity is started) and the hinge-angle sensor (16 ms sampling period,
-  `onStart` to `onStop`, telling mob the angle is unknown once stopped), and hands them to mob 0.9.47's
-  `mob_notify_window_layout` / `mob_notify_hinge_angle`, which fill
-  `assigns.reserved_regions` and `Mob.Hinge` on Android. The Foldables demo's
-  badge now shows an Android foldable's fold ("fully open, 180° (hinge)",
-  "partially open, 90° (hinge)", "closed (hinge)"). Android reports the fold
+  `onStart` to `onStop`, telling mob the angle is unknown once stopped),
+  and hands them to mob 0.9.47's `mob_notify_window_layout` /
+  `mob_notify_hinge_angle`, which fill `assigns.reserved_regions` and
+  `Mob.Hinge` on Android. The Foldables demo's badge now shows an Android
+  foldable's fold ("fully open, 180° (hinge)", "partially open, 90°
+  (hinge)", "closed (hinge)"; without a hinge-angle sensor, "flat (reserved
+  regions)" or "half open (reserved regions)"). Android reports the fold
   but doesn't keep anything clear of it yet (MOB-636). `MobFoldTest.kt`
   unit-tests the array mob reads. **New apps require mob ~> 0.9.47**: older
   mob doesn't export the two entry points and the Android native build fails

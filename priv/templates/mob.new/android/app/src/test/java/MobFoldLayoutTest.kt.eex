@@ -228,6 +228,17 @@ class MobFoldLayoutTest {
         assertEquals(190, p.x[0])
     }
 
+    @Test
+    fun `a band clipped at the window's edge still keeps the stack clear of it`() {
+        // A fold line 5 px from the left edge: mob reports the band clipped to
+        // 0..25. The Column moves into the larger region after it.
+        var width = -1
+        val wide = Spec(MobFoldChild()) { _, maxW, _, _ -> MobSize(maxW, 100).also { width = it.width } }
+        val p = column(wide, band = band(MobFoldRect(0f, 0f, 25f, 600f)))
+        assertEquals(25, p.x[0])
+        assertEquals(375, width)
+    }
+
     // ── A band across a Row ──────────────────────────────────────────────────
 
     @Test

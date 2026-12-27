@@ -1743,9 +1743,16 @@ object MobBridge {
     /**
      * The window's folds and whether it fills the default display, from
      * MobFold.kt (MOB-635); beam_jni.c hands them to mob's
-     * mob_notify_window_layout. `folds` is mobFoldInts's array.
+     * mob_notify_window_layout. `folds` is mobFoldInts's array; the window's
+     * size in pixels is what mob clips the fold's band to (MOB-636).
      */
-    @JvmStatic external fun nativeNotifyWindowLayout(folds: IntArray, density: Double, fillsDisplay: Boolean)
+    @JvmStatic external fun nativeNotifyWindowLayout(
+        folds: IntArray,
+        density: Double,
+        fillsDisplay: Boolean,
+        windowWidth: Int,
+        windowHeight: Int,
+    )
 
     /** A hinge-angle sensor reading in degrees, from MobFold.kt (MOB-635). */
     @JvmStatic external fun nativeNotifyHingeAngle(degrees: Double)

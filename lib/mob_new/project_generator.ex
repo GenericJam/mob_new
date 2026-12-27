@@ -1364,10 +1364,11 @@ defmodule MobNew.ProjectGenerator do
       # mob, and each dependency fails late and confusingly under a looser
       # constraint:
       #
-      #   * beam_jni.c's `nativeActiveDivision` stub calls
-      #     `mob_active_division`, new in 0.9.48 (MOB-636: the band the
-      #     screen root and <Arrangement> keep clear of). On an older mob the
-      #     Android native build fails to link.
+      #   * beam_jni.c's `nativeActiveDivision` and `nativeNotifyWindowLayout`
+      #     stubs call `mob_active_division` and
+      #     `mob_notify_window_layout_sized`, new in 0.9.48 (MOB-636: the band
+      #     the screen root and <Arrangement> keep clear of, clipped to the
+      #     window). On an older mob the Android native build fails to link.
       #   * beam_jni.c's `nativeNotifyWindowLayout` / `nativeNotifyHingeAngle`
       #     stubs call `mob_notify_window_layout` / `mob_notify_hinge_angle`,
       #     new in 0.9.47 (MOB-635, Android fold state). On an older mob the

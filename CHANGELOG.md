@@ -31,7 +31,8 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   is the fold's `frame` as mob reports it in `assigns.reserved_regions`,
   which mob 0.9.48 widens to 20 dp either side of the fold line; MobFold.kt
   reads it back after every report. **New apps require mob ~> 0.9.48**:
-  older mob doesn't export `mob_active_division` and the Android native
+  older mob doesn't export `mob_active_division` or
+  `mob_notify_window_layout_sized` and the Android native
   build fails to link. **Existing apps** (after updating to mob 0.9.48,
   `mix deps.update mob`), then rebuild with `mix mob.deploy --native`:
   1. Copy `MobFoldLayout.kt` from a newly generated app into your package
@@ -51,10 +52,17 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
        `MobFoldBox`);
      - after `rowAlignProp`, add `rowAlignBias`, and add
        `import androidx.compose.ui.BiasAlignment`.
-  3. `MobFold.kt`, in `report()`, after the `MobBridge.nativeNotifyWindowLayout(...)`
-     call, add `MobBridge.refreshActiveDivision()`.
-  4. `android/app/src/main/jni/beam_jni.c`, before
-     `Java_..._MobBridge_nativeNotifyHingeAngle`, add the
+     - replace `nativeNotifyWindowLayout`'s declaration with the new one,
+       which also takes `windowWidth: Int, windowHeight: Int` (mob 0.9.48
+       clips the fold's band to the window).
+  3. `MobFold.kt`, in `report()`, pass `current.width(), current.height()`
+     as the last two arguments of `MobBridge.nativeNotifyWindowLayout(...)`,
+     and after that call add `MobBridge.refreshActiveDivision()`.
+  4. `android/app/src/main/jni/beam_jni.c`: replace
+     `Java_..._MobBridge_nativeNotifyWindowLayout` with the new one (it
+     takes `jint window_w, jint window_h` and calls
+     `mob_notify_window_layout_sized`), and before
+     `Java_..._MobBridge_nativeNotifyHingeAngle` add the
      `nativeActiveDivision` function from a newly generated app's
      `beam_jni.c` (it calls `mob_active_division`).
   5. `MainActivity.kt`:
@@ -70,8 +78,9 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
      - add `import androidx.compose.ui.layout.onPlaced`.
   6. `mix.exs`: `{:mob, "~> 0.9.48"}`.
 
-  Without these edits an app keeps working as before: mob 0.9.48 only
-  changes the margins it reports for the fold.
+  Without these edits an app keeps working on mob 0.9.48 as before
+  (`mob_notify_window_layout` is unchanged); it gets the fold's new margins
+  in `assigns.reserved_regions`, unclipped, and no layout change.
 
 ## [0.6.34] - 2026-12-26
 

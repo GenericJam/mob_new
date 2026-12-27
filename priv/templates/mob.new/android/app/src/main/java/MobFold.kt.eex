@@ -101,6 +101,8 @@ internal class MobFold(private val activity: ComponentActivity) : SensorEventLis
                 intArrayOf(maximum.left, maximum.top, maximum.right, maximum.bottom),
                 onDefaultDisplay(),
             ),
+            current.width(),
+            current.height(),
         )
         // The band the screen root and <Arrangement> keep clear of (MOB-636),
         // as mob now reports it.

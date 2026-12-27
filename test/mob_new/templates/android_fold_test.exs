@@ -42,6 +42,8 @@ defmodule MobNew.Templates.AndroidFoldTest do
 
     assert code =~ "filterIsInstance<FoldingFeature>()"
     assert code =~ "MobBridge.nativeNotifyWindowLayout( mobFoldInts(folds),"
+    # The window's size, which mob clips the fold's band to (MOB-636).
+    assert code =~ "onDefaultDisplay(), ), current.width(), current.height(), )"
     assert code =~ "MobBridge.nativeNotifyHingeAngle(event.values[0].toDouble())"
     assert code =~ "sensorManager?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE)"
     assert code =~ "registerListener(this, sensor, MOB_HINGE_SAMPLING_US)"
@@ -54,12 +56,12 @@ defmodule MobNew.Templates.AndroidFoldTest do
     jni = @jni |> File.read!() |> code_only()
 
     assert bridge =~
-             "@JvmStatic external fun nativeNotifyWindowLayout(folds: IntArray, density: Double, fillsDisplay: Boolean)"
+             "@JvmStatic external fun nativeNotifyWindowLayout( folds: IntArray, density: Double, fillsDisplay: Boolean, windowWidth: Int, windowHeight: Int, )"
 
     assert bridge =~ "@JvmStatic external fun nativeNotifyHingeAngle(degrees: Double)"
 
     assert jni =~
-             "mob_notify_window_layout((const int32_t*)ints, ints ? (int)count : 0, density, fills_display ? 1 : 0);"
+             "mob_notify_window_layout_sized((const int32_t*)ints, ints ? (int)count : 0, density, fills_display ? 1 : 0, window_w, window_h);"
 
     assert jni =~ "(*env)->ReleaseIntArrayElements(env, folds, ints, JNI_ABORT);"
     assert jni =~ "mob_notify_hinge_angle(degrees);"

@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
@@ -682,6 +683,7 @@ private fun colorFromMap(map: Map<String, Long>, key: String, fallback: Long): C
 private fun MobNavHost(state: RootState) {
     val window = (LocalContext.current as? Activity)?.window
     var hostBounds by remember { mutableStateOf<Rect?>(null) }
+    val slot = remember { MobScreenSlot() }
     // Plain state, not an Animatable: Animatable.snapTo takes a mutex and can
     // suspend while an interrupted transition is cancelled, which would let a
     // frame through between the snap and the swap below.
@@ -781,16 +783,30 @@ private fun MobNavHost(state: RootState) {
         // are read in the draw phase only, so a frame of the transition neither
         // recomposes nor re-places the 1600 mounted nodes of a dense screen.
         val widthPx = hostBounds?.width ?: 0f
+        // The window's active fold, for the screen root and <Arrangement> to
+        // keep clear of (MOB-636), in the slot's coordinates: the slot's
+        // content is placed inside the transition's graphicsLayer, so a root
+        // measured against it is where it rests, wherever the slide has it.
+        val density = LocalDensity.current.density
+        val division by MobBridge.activeDivision
+        val screenFold = remember(division, hostBounds, density) {
+            division?.let { d ->
+                MobScreenFold(mobSlotDivision(d, density, hostBounds?.left ?: 0f, hostBounds?.top ?: 0f), slot)
+            }
+        }
         // Opaque, so the screen on top hides the one below wherever it covers.
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer { if (out != null) NavMotion.enter(this, out.transition, progress, widthPx) }
                 .background(MaterialTheme.colorScheme.background)
+                .onPlaced { slot.coordinates = it }
                 // Out of the accessibility tree while it is moving: on a pop or
                 // a reset it sits under the copy, where nothing can be seen.
                 .then(if (out != null) Modifier.clearAndSetSemantics {} else Modifier)
         ) {
-            NavScreen(shown)
+            CompositionLocalProvider(LocalMobScreenFold provides screenFold) {
+                NavScreen(shown)
+            }
         }
         if (out != null) {
             Image(
@@ -860,7 +876,7 @@ private fun NavScreen(shown: ShownScreen) {
             MobBridge.LocalSlotEpoch provides shown.navKey,
             LocalRenderEpoch provides shown.epoch,
         ) {
-            RenderNode(node, modifier = rootModifier.safeDrawingPadding())
+            RenderScreenRoot(node, modifier = rootModifier.safeDrawingPadding())
         }
     }
     // Nothing rendered yet: show what the boot is doing, and why it stopped if

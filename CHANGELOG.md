@@ -8,6 +8,71 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Android keeps content clear of the fold (mob MOB-636).** On a half-open
+  Android foldable a screen whose root is a `Column`, `Row` or `Box` now has
+  its direct children kept off the fold, by the rules iOS follows on a
+  half-open iPhone Duo (mob's screen lifecycle guide, "The root keeps clear
+  of an active fold"): across the stack, the child that would straddle the
+  fold and everything after it move past it when they fit there; along it,
+  the whole stack goes to the larger side; a `Box` moves each child that
+  would straddle it. Spacers, scrolls, lists and `<Arrangement>`s may
+  straddle; `respect_fold: false` on the root opts out; nothing changes
+  while the device is flat, or on a phone without a fold (laid out exactly
+  as before). `<Arrangement>` splits at an active fold as Apple's view does:
+  `:split` puts the primary before the fold and the secondary after it,
+  `:overlay` the other way round, `axes:` ruling the fold's direction out
+  shows the primary only. New `MobFoldLayout.kt` (the port of mob's
+  `ios/MobFoldLayout.swift`, with `MobFoldLayoutTest.kt` mirroring its host
+  tests case for case) lays the screen root out; `MobArrangement.kt` splits
+  at the fold (`MobArrangementTest.kt` has the order at the fold). The band
+  is the fold's `frame` as mob reports it in `assigns.reserved_regions`,
+  which mob 0.9.48 widens to 20 dp either side of the fold line; MobFold.kt
+  reads it back after every report. **New apps require mob ~> 0.9.48**:
+  older mob doesn't export `mob_active_division` and the Android native
+  build fails to link. **Existing apps** (after updating to mob 0.9.48,
+  `mix deps.update mob`), then rebuild with `mix mob.deploy --native`:
+  1. Copy `MobFoldLayout.kt` from a newly generated app into your package
+     directory, and replace `MobArrangement.kt` with the new one, keeping
+     your `package` line (optionally also `MobFoldLayoutTest.kt` and
+     `MobArrangementTest.kt` into `src/test/java/...`).
+  2. `MobBridge.kt`:
+     - after `val themeColors: State<Map<String, Long>?> get() =
+       _themeColors`, add the `_activeDivision` / `activeDivision` state and
+       `refreshActiveDivision()` from a newly generated app's `MobBridge`;
+     - after `nativeNotifyHingeAngle`, add
+       `@JvmStatic external fun nativeActiveDivision(): DoubleArray?`;
+     - after `fun RenderNode(...)`, add `fun RenderScreenRoot(...)`, give
+       `RenderNodeInner` a third parameter `screenRoot: Boolean = false`,
+       and replace its `"column"`, `"row"` and `"box"` branches with the
+       new ones (the screen root's go through `MobFoldStack` /
+       `MobFoldBox`);
+     - after `rowAlignProp`, add `rowAlignBias`, and add
+       `import androidx.compose.ui.BiasAlignment`.
+  3. `MobFold.kt`, in `report()`, after the `MobBridge.nativeNotifyWindowLayout(...)`
+     call, add `MobBridge.refreshActiveDivision()`.
+  4. `android/app/src/main/jni/beam_jni.c`, before
+     `Java_..._MobBridge_nativeNotifyHingeAngle`, add the
+     `nativeActiveDivision` function from a newly generated app's
+     `beam_jni.c` (it calls `mob_active_division`).
+  5. `MainActivity.kt`:
+     - in `MobNavHost`, after `var hostBounds by remember { … }`, add
+       `val slot = remember { MobScreenSlot() }`;
+     - before the screen's `Box(Modifier.fillMaxSize().graphicsLayer { … }`,
+       add the `density` / `division` / `screenFold` lines, add
+       `.onPlaced { slot.coordinates = it }` right after its
+       `.graphicsLayer { … }`, and wrap its `NavScreen(shown)` in
+       `CompositionLocalProvider(LocalMobScreenFold provides screenFold) { … }`;
+     - in `NavScreen`, call `RenderScreenRoot(node, modifier = …)` instead
+       of `RenderNode(node, modifier = …)`;
+     - add `import androidx.compose.ui.layout.onPlaced`.
+  6. `mix.exs`: `{:mob, "~> 0.9.48"}`.
+
+  Without these edits an app keeps working as before: mob 0.9.48 only
+  changes the margins it reports for the fold.
+
 ## [0.6.34] - 2026-12-26
 
 ### Added

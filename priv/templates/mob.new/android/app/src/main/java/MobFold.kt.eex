@@ -23,7 +23,9 @@ import kotlinx.coroutines.launch
  * device has one. mob turns them into `assigns.reserved_regions` and
  * `Mob.Hinge` (android/jni/fold_mapping.zig in mob); this only forwards what
  * Android reports. A device without a fold reports no folds, and one without
- * the sensor never calls nativeNotifyHingeAngle.
+ * the sensor never calls nativeNotifyHingeAngle. After each report it reads
+ * back the window's active division, which the renderer keeps clear of
+ * (MOB-636, MobFoldLayout.kt).
  *
  * MainActivity creates one in onCreate, forwards onStart, onStop and
  * onConfigurationChanged, and calls start() once.
@@ -100,6 +102,9 @@ internal class MobFold(private val activity: ComponentActivity) : SensorEventLis
                 onDefaultDisplay(),
             ),
         )
+        // The band the screen root and <Arrangement> keep clear of (MOB-636),
+        // as mob now reports it.
+        MobBridge.refreshActiveDivision()
     }
 
     // Activity.getDisplay() is API 30; below that the hinge sensor doesn't

@@ -313,6 +313,18 @@ Java_<%= jni_package %>_MobBridge_nativeNotifyWindowLayout(JNIEnv* env, jclass c
     if (ints) (*env)->ReleaseIntArrayElements(env, folds, ints, JNI_ABORT);
 }
 
+// The window's active division for the renderer (MOB-636): x, y, width,
+// height in window dp, or null while none is active. mob_active_division is
+// exported by mob_nif.zig (mob >= 0.9.48).
+JNIEXPORT jdoubleArray JNICALL
+Java_<%= jni_package %>_MobBridge_nativeActiveDivision(JNIEnv* env, jclass cls) {
+    double frame[4];
+    if (!mob_active_division(frame)) return NULL;
+    jdoubleArray out = (*env)->NewDoubleArray(env, 4);
+    if (out) (*env)->SetDoubleArrayRegion(env, out, 0, 4, frame);
+    return out;
+}
+
 // Called from MobFold.kt's hinge-angle sensor listener (MOB-635), in degrees.
 JNIEXPORT void JNICALL
 Java_<%= jni_package %>_MobBridge_nativeNotifyHingeAngle(JNIEnv* env, jclass cls,

@@ -29,11 +29,11 @@ defmodule MobNew.Templates.AndroidChildIdentityTest do
     # scroll position — moves with the position rather than the row.
     assert has?(src, "key(keys[i]) { RenderNode(child, childModifier) }")
 
-    # The three that bind `keys` to a local: Column, Row, and the lazy list
-    # (hoisted above its LazyColumn, whose builder lambda is not composable).
-    # The other four call mobChildKeys inline and are covered by the
-    # every-container test below.
-    assert length(String.split(src, "val keys = mobChildKeys(node.children)")) - 1 == 4
+    # The ones that bind `keys` to a local: Column, Row, the screen's root
+    # Column/Row (MobRootStack, MOB-636), and the lazy list (hoisted above its
+    # LazyColumn, whose builder lambda is not composable). The others call
+    # mobChildKeys inline and are covered by the every-container test below.
+    assert length(String.split(src, "val keys = mobChildKeys(node.children)")) - 1 == 5
   end
 
   test "authored ids and positions cannot collide", %{src: src} do
@@ -82,7 +82,8 @@ defmodule MobNew.Templates.AndroidChildIdentityTest do
     # Asserted as the ABSENCE of the unkeyed form, which is what the earlier
     # presence-only assertions could not see.
     refute has?(src, "node.children.forEach { RenderNode(it) }")
-    assert length(String.split(src, "mobChildKeys(node.children)")) - 1 == 8
+    # Two of them are the screen's root stack and root Box (MOB-636).
+    assert length(String.split(src, "mobChildKeys(node.children)")) - 1 == 10
   end
 
   test "the key list is not memoised behind a deeper comparison", %{src: src} do

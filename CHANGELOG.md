@@ -8,7 +8,7 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
-## [Unreleased]
+## [0.6.35] - 2026-12-27
 
 ### Added
 - **Android keeps content clear of the fold (mob MOB-636).** On a half-open

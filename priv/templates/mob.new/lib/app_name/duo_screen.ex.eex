@@ -26,7 +26,8 @@ defmodule <%= module_name %>.DuoScreen do
   generated before mob_new 0.6.32 also needs that release's `MobArrangement.kt`
   steps, or a regular-width window draws nothing for the `<Arrangement>`, and
   one generated before 0.6.34 needs that release's `MobFold.kt` steps for the
-  badge to show an Android foldable's fold.
+  badge to show an Android foldable's fold; one generated before 0.6.35
+  needs that release's steps for the `<Arrangement>` to split at the fold.
   """
   use Mob.Screen
 

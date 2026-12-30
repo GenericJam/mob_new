@@ -11,6 +11,37 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 ## [Unreleased]
 
 ### Changed
+- **Android apps target and compile against API 37 (Android 17) (MOB-619,
+  MOB-508).** `targetSdk` 35 → 37 and `compileSdk` 35 → 37 with
+  `compileSdkMinor 1` (SDK Platform 37.1) in `app/build.gradle`. Google Play
+  has rejected new apps and updates targeting below 36 since 2026-08-31 and
+  requires 37 from 2027-08-31, so apps generated with 35 can no longer ship
+  updates. AGP 9.3.3, Kotlin 2.4.21 and Gradle 9.7.0 already support 37.1;
+  none moves.
+- **Compose BOM 2024.02.00 → 2026.12.00** (Compose 1.13.1, Material3 1.5.0)
+  and `activity-compose` 1.8.2 → 1.13.1. Compose 1.13 is what needs the
+  37.1 platform (its AAR metadata sets minCompileSdk 37, minor 1) and Java
+  11 bytecode: `compileOptions` move from `VERSION_1_8` to `VERSION_11`,
+  which built-in Kotlin also takes as its JVM target. Strong skipping stays
+  off (`StrongSkipping.disabled()`; turning it on is MOB-162). The renderer
+  keeps calling `rememberModalBottomSheetState` and the value-based
+  `Slider`, now deprecated, so sheets keep their Material3 1.4 anchor
+  behaviour; the new compiler warnings are expected. Newer Compose also
+  brings stylus handwriting in text fields.
+- **CameraX 1.4.2 → 1.6.2.** 1.6.x needs compileSdk 36 and AGP 8.9.1, which
+  the template now has. Its JNI libraries stay 16 KB page-aligned (LOAD
+  segments aligned to 0x4000 in every ABI).
+- **media3 1.3.1 → 1.11.2, with guava held at 33.7.2-android (MOB-532).**
+  media3 1.11.2 still depends on guava 33.3.1-android, and every guava
+  before 33.7.2 has CVE-2026-102554 (GHSA-xxph-c9ww-hj94). A dependency
+  constraint in `app/build.gradle` raises it; remove it once media3 depends
+  on a fixed guava. The unit-test-only `org.json` moves 20231013 → 20261213
+  (CVE-2026-59171, fixed 20260719).
+- **androidTest: Espresso 3.5.1 → 3.7.0, `androidx.test.ext:junit` 1.1.5 →
+  1.3.0.** Apps targeting 37 get Android 17's lock-free `MessageQueue`, and
+  Espresso before 3.7.0 reflects on the old one to find an idle main thread.
+- CI's `android_jvm` job installs `platforms;android-37.1` instead of
+  `platforms;android-35`.
 - **Generated `mix.exs` requires Elixir `~> 1.19` (MOB-596).** Raised
   `elixir:` in `priv/templates/mob.new/mix.exs.eex` from `~> 1.18` to
   `~> 1.19` to match `mob`, `mob_dev`, and `mix mob.doctor`.
@@ -70,6 +101,64 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   what a plugin's background start on Android waits for before it delivers.
   Existing LiveView apps add the line at the end of `start/0`.
 - `.editorconfig`'s ktlint note names current JNI functions.
+
+### Upgrading
+- **Existing Android apps (MOB-619)** own their Gradle files; `mix
+  mob.doctor` (mob_dev with MOB-619) warns while `targetSdk` is below Play's
+  requirement. **First, apps generated before 0.6.16 need the Kotlin 2 /
+  AGP 9 migration (MOB-497)**: if `android/build.gradle` still has AGP 8.x
+  (`com.android.tools.build:gradle:8.2.0`) or
+  `kotlin-gradle-plugin:1.9.22`, or `app/build.gradle` still has
+  `id 'kotlin-android'`, `composeOptions { }` (Compose compiler 1.5.8) or
+  `kotlinOptions { jvmTarget = '1.8' }`, do every step under
+  [0.6.16]'s Upgrading section first (AGP 9.3.3, KGP and
+  compose-compiler-gradle-plugin 2.4.21, Gradle 9.7.0 wrapper, built-in
+  Kotlin). Compose 1.13 needs Kotlin 2.2+, AGP 9.1+ and Java 11, so none of
+  the edits below builds without it. After that migration Kotlin takes its
+  JVM target from `compileOptions`, so the Java 11 edit below covers Kotlin
+  too; there is no `kotlinOptions` block to change.
+  Then install SDK Platform 37.1 (`sdkmanager "platforms;android-37.1"`;
+  AGP fetches it itself unless SDK downloads are off), update the default
+  plugins first (the `mob_camera` and `mob_biometric` releases carrying
+  MOB-619: `mob_biometric` used `FingerprintManager`, which the API 37 SDK
+  removed, and `mob_camera` didn't null-check codec capabilities the API 37
+  SDK marks nullable), then make these edits in `android/app/build.gradle`:
+  - `compileSdk 35` → `compileSdk = 37`, plus a new line
+    `compileSdkMinor = 1` under it
+  - `targetSdk 35` → `targetSdk 37`
+  - `sourceCompatibility JavaVersion.VERSION_1_8` →
+    `sourceCompatibility JavaVersion.VERSION_11`, and the same for
+    `targetCompatibility`
+  - `platform('androidx.compose:compose-bom:2024.02.00')` →
+    `platform('androidx.compose:compose-bom:2026.12.00')`
+  - `androidx.activity:activity-compose:1.8.2` → `:1.13.1`
+  - `androidx.camera:camera-camera2:1.4.2`, `camera-lifecycle:1.4.2` and
+    `camera-view:1.4.2` → `:1.6.2`
+  - `androidx.media3:media3-exoplayer:1.3.1` and `media3-ui:1.3.1` →
+    `:1.11.2`, and after them, inside `dependencies { }`:
+
+    ```groovy
+    constraints {
+        implementation('com.google.guava:guava:33.7.2-android') {
+            because 'CVE-2026-102554 (GHSA-xxph-c9ww-hj94), fixed in 33.7.2'
+        }
+    }
+    ```
+  - `testImplementation 'org.json:json:20231013'` → `'org.json:json:20261213'`
+  - `androidTestImplementation 'androidx.test.ext:junit:1.1.5'` → `:1.3.0`
+    and `androidx.test.espresso:espresso-core:3.5.1` → `:3.7.0`
+
+  Then `mix mob.deploy --native`. Your own Kotlin (a `NativeView`, an
+  ejected composable) may need the same kind of fixes: anything using
+  `FingerprintManager` no longer compiles, Material3 1.5 removed
+  `RangeSliderState`'s `activeRangeStart`/`activeRangeEnd` (now
+  `startValue`/`endValue`) and requires `onValueChange` on the state-based
+  `Slider`/`RangeSlider`, and `ExposedDropdownMenu` now needs an import.
+  Targeting 37 opts the app into Android 17's behaviour changes; check the
+  two that reach Mob apps most: orientation locks are ignored on screens at
+  least 600dp wide (MOB-624), and local-network traffic needs
+  `ACCESS_LOCAL_NETWORK` (MOB-605). `decisions/2026-12-30-android-api-37.md`
+  has the full Android 17 review.
 
 ## [0.6.35] - 2026-12-27
 

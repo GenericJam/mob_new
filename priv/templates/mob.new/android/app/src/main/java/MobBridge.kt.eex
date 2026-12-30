@@ -7777,11 +7777,9 @@ private fun MobVideoPlayer(node: MobNode, modifier: Modifier) {
     val src = node.props["src"] as? String ?: return
     val autoplay = boolProp(node.props, "autoplay") ?: false
     val context = LocalContext.current
-    // ExoPlayer / Media3 video player.
-    // Requires: implementation 'androidx.media3:media3-exoplayer:1.3.0'
-    //           implementation 'androidx.media3:media3-ui:1.3.0'
-    // Stubbed until Media3 dependency is added to build.gradle.
-    // Replace this Box with the full player implementation when the dep is present:
+    // ExoPlayer / Media3 video player. build.gradle declares media3-exoplayer
+    // and media3-ui, but this is still a placeholder: replace the Box with the
+    // player implementation.
     androidx.compose.foundation.layout.Box(
         modifier = modifier
             .background(Color.Black),

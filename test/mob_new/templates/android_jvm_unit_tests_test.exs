@@ -47,6 +47,7 @@ defmodule MobNew.Templates.AndroidJvmUnitTestsTest do
   # The io.mob.plugin sources MainActivity and MobBridge reference, which
   # mob_dev writes on every native build (apply_plugin_android_kotlin!).
   @plugin_glue [
+    {"MobRuntime.kt", :__runtime_kotlin__, [@app]},
     {"MobPluginBootstrap.kt", :__bootstrap_kotlin__, [[]]},
     {"MobActivityAware.kt", :__activity_aware_kotlin__, []},
     {"MobPermissionProvider.kt", :__permission_provider_kotlin__, []},

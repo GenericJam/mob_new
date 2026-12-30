@@ -84,4 +84,20 @@ defmodule MobNew.Templates.AndroidActivityRelaunchTest do
     assert init_context =~ "ensureUsbReceiver(context)"
     refute bridge =~ "extractOtpIfNeeded"
   end
+
+  # A background start has no activity, and Mob.Storage.dir/1 in on_start/0 or
+  # a wake handler must still get a path (nil crashes the caller).
+  test "Context-only calls fall back to the application context", %{bridge: bridge} do
+    assert bridge =~ "private fun anyContext(): Context? = activityRef?.get() ?: appContext"
+
+    for fun <- [
+          "fun storage_dir(type: String): String? {",
+          "fun storage_external_files_dir(type: String): String? {",
+          "fun storage_save_to_media_store(pid: Long, path: String, type: String"
+        ] do
+      [_, body] = String.split(bridge, fun, parts: 2)
+      [first | _] = String.split(body, "val ctx = ", parts: 2) |> tl()
+      assert String.starts_with?(first, "anyContext()"), "#{fun} still needs an activity"
+    end
+  end
 end

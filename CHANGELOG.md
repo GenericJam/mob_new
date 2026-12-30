@@ -31,7 +31,13 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   `APP_MODULE`. `MobBridge.kt` gains `initContext(context)`, which mob calls
   once per process with the application context (TTS, the USB receiver, the
   colour scheme with no activity), and no longer extracts the OTP runtime in
-  `init(activity)`. **New apps require mob ~> 0.9.49** (MobRuntime's JNI
+  `init(activity)`. Calls that need a Context rather than a window use the
+  application context when no activity is attached, so they work in a
+  background start: `Mob.Storage` paths and saves to the media store,
+  motion sensors, the torch, audio output status and latency, USB host.
+  What needs a window (alerts, share, the file picker, recording, playback,
+  haptics, clipboard, web views) answers as before without one. **New apps require mob ~> 0.9.49**
+  (MobRuntime's JNI
   entry points; on an older mob the app dies at launch with
   `UnsatisfiedLinkError`) **and mob_dev ~> 0.7.47** (which generates
   MobRuntime; with an older one the Android build fails on an unresolved

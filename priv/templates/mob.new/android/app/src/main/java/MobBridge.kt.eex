@@ -1595,6 +1595,10 @@ object MobBridge {
     // activity, and in a process that never gets one (MOB-638).
     @Volatile private var appContext: Context? = null
 
+    // For calls that need a Context, not a window (storage paths, sensors,
+    // the torch, audio routing, USB): they work in a process with no activity.
+    private fun anyContext(): Context? = activityRef?.get() ?: appContext
+
     /**
      * Called from mob_nif.zig via JNI, once per process before the BEAM starts,
      * with the application context — possibly with no activity at all (a
@@ -2463,7 +2467,7 @@ object MobBridge {
             warm.write(silence, 0, silence.size)
             warm.setVolume(0f)
             warm.play()
-            android.os.Handler(activityRef?.get()?.mainLooper ?: return).postDelayed({
+            android.os.Handler(anyContext()?.mainLooper ?: return).postDelayed({
                 try { warm.stop(); warm.release() } catch (_: Exception) {}
             }, 200)
         } catch (_: Exception) {}
@@ -2471,7 +2475,7 @@ object MobBridge {
 
     private fun outputLatencyMs(): Long {
         if (cachedOutputLatencyMs >= 0) return cachedOutputLatencyMs
-        val activity = activityRef?.get() ?: return 0L
+        val activity: Context = anyContext() ?: return 0L
         val am = activity.getSystemService(Activity.AUDIO_SERVICE) as? AudioManager
         val frames = am?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: 1024
         val rate = am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 44100
@@ -2694,7 +2698,7 @@ object MobBridge {
     // ── Storage ───────────────────────────────────────────────────────────
     @JvmStatic
     fun storage_dir(type: String): String? {
-        val ctx = activityRef?.get() ?: return null
+        val ctx = anyContext() ?: return null
         return when (type) {
             "temp"        -> ctx.cacheDir.absolutePath + "/mob_temp"
             "documents"   -> ctx.filesDir.absolutePath + "/documents"
@@ -2707,7 +2711,7 @@ object MobBridge {
 
     @JvmStatic
     fun storage_external_files_dir(type: String): String? {
-        val ctx = activityRef?.get() ?: return null
+        val ctx = anyContext() ?: return null
         val envType = when (type) {
             "documents"  -> android.os.Environment.DIRECTORY_DOCUMENTS
             "pictures"   -> android.os.Environment.DIRECTORY_PICTURES
@@ -2722,7 +2726,7 @@ object MobBridge {
 
     @JvmStatic
     fun storage_save_to_media_store(pid: Long, path: String, type: String) {
-        val ctx = activityRef?.get() ?: run {
+        val ctx = anyContext() ?: run {
             nativeDeliverAtom3(pid, "storage", "error", "no_context")
             return
         }
@@ -3022,7 +3026,7 @@ object MobBridge {
         val parts = spec.split(",")
         val intervalMs = parts.getOrNull(0)?.toLongOrNull() ?: 100L
         val wantMag = parts.contains("magnetometer")
-        val activity = activityRef?.get() ?: return
+        val activity: Context = anyContext() ?: return
         val sm = activity.getSystemService(android.content.Context.SENSOR_SERVICE) as SensorManager
         sensorManager = sm
         // hasMag drives the map shape only when the caller wanted the compass:
@@ -3305,7 +3309,7 @@ object MobBridge {
      */
     @JvmStatic
     fun torch(state: String) {
-        val activity = activityRef?.get() ?: return
+        val activity: Context = anyContext() ?: return
         val cm = activity.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
         try {
             val camId = cm.cameraIdList.firstOrNull { id ->
@@ -3712,7 +3716,7 @@ object MobBridge {
      *  routeCode: 1=speaker 2=headphones 3=bluetooth 4=receiver 0=none. */
     @JvmStatic
     fun audioOutputStatus(): FloatArray {
-        val activity = activityRef?.get() ?: return FloatArray(4)
+        val activity: Context = anyContext() ?: return FloatArray(4)
         val am = activity.getSystemService(Activity.AUDIO_SERVICE) as? AudioManager
             ?: return FloatArray(4)
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).toFloat()
@@ -3825,7 +3829,7 @@ object MobBridge {
     @JvmStatic
     fun vendor_usb_list_devices(pid: Long, filterJson: String) {
         try {
-            val ctx = activityRef?.get() ?: return
+            val ctx = anyContext() ?: return
             val mgr = ctx.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
 
             val filter = try { JSONObject(filterJson) } catch (e: Exception) { JSONObject() }
@@ -3852,7 +3856,7 @@ object MobBridge {
     @JvmStatic
     fun vendor_usb_request_permission(pid: Long, ref: String) {
         try {
-            val ctx = activityRef?.get() ?: return
+            val ctx = anyContext() ?: return
             val mgr = ctx.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
             val dev = mgr.deviceList[ref]
             if (dev == null) {
@@ -3886,7 +3890,7 @@ object MobBridge {
     @JvmStatic
     fun vendor_usb_open(pid: Long, optsJson: String) {
         try {
-            val ctx = activityRef?.get() ?: return
+            val ctx = anyContext() ?: return
             val mgr = ctx.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
 
             val opts = try { JSONObject(optsJson) } catch (e: Exception) {

@@ -489,7 +489,7 @@ defmodule MobNew.ProjectGenerator do
     #   Android allows underscores in package names; the style guide discourages them
     #   but the Mob naming convention requires them.
     #
-    # function-naming: JNI bridge functions (nativeSetActivity, nativeStartBeam, etc.)
+    # function-naming: JNI bridge functions (nativeNotifyOrientation, nativeSendTap, etc.)
     #   must match the JNI symbol names declared in beam_jni.c. Renaming them to
     #   camelCase would break the native linkage.
     #
@@ -1360,10 +1360,15 @@ defmodule MobNew.ProjectGenerator do
 
       {mob_dep, mob_dev_dep, mob_mishka_dep, mob_dir}
     else
-      # Floor at 0.9.48, not "~> 0.9". Generated code depends on a specific
+      # Floor at 0.9.49, not "~> 0.9". Generated code depends on a specific
       # mob, and each dependency fails late and confusingly under a looser
       # constraint:
       #
+      #   * MainActivity starts the runtime through io.mob.plugin.MobRuntime,
+      #     whose JNI entry points mob exports from 0.9.49 (MOB-638: the BEAM
+      #     starts per process, so a background worker can start it with no
+      #     activity). On an older mob the app builds and dies at launch with
+      #     UnsatisfiedLinkError.
       #   * beam_jni.c's `nativeActiveDivision` and `nativeNotifyWindowLayout`
       #     stubs call `mob_active_division` and
       #     `mob_notify_window_layout_sized`, new in 0.9.48 (MOB-636: the band
@@ -1450,7 +1455,10 @@ defmodule MobNew.ProjectGenerator do
       #     Box accessibility props are validated and encoded from 0.7.32.
       #
       # `~>` still allows the whole 0.9.x line above the floor.
-      mob_dep = ~s({:mob,     "~> 0.9.48"})
+      mob_dep = ~s({:mob,     "~> 0.9.49"})
+      # mob_dev 0.7.47 generates io.mob.plugin.MobRuntime, which MainActivity
+      # starts the runtime through (MOB-638); with an older one the Android
+      # build fails on an unresolved reference.
       # mob_dev 0.7.44 passes the iOS SDK defines (`-Dios_sdk_defines`) the
       # generated ios/build.zig and build_device.zig apply (MOB-201); an older
       # one passes none, so code gated on a newer SDK is compiled out with no
@@ -1479,7 +1487,7 @@ defmodule MobNew.ProjectGenerator do
       # mob 0.9.8 also accepts only the private per-app distribution cookie
       # that mob_dev 0.7.7 hands over (MOB-49), and 0.7.4 is where mob_dev
       # builds config/*.exs into `mob_app_config`, which mob loads on device.
-      mob_dev_dep = ~s({:mob_dev, "~> 0.7.44", only: :dev, runtime: false})
+      mob_dev_dep = ~s({:mob_dev, "~> 0.7.47", only: :dev, runtime: false})
       # 0.1.3 is the first release signed with a v2 envelope (0.1.2's v1
       # signature is refused by current mob_dev); mob.exs activates the
       # plugin, and the trust gate refuses an unsigned or v1-signed one.

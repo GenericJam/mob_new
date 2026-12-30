@@ -360,11 +360,14 @@ defmodule MobNew.ProjectGeneratorTest do
       # 0.9.45 adds <Arrangement>, which the generated MobArrangement.kt renders;
       # 0.9.46 adds Mob.Hinge, which the generated DuoScreen subscribes to;
       # 0.9.47 exports mob_notify_window_layout / mob_notify_hinge_angle, which
-      # beam_jni.c calls (MOB-635); 0.9.48 mob_active_division (MOB-636).
-      assert content =~ ~s({:mob,     "~> 0.9.48"})
-      # mob_dev 0.7.44 passes the iOS SDK defines the build files apply
-      # (MOB-201); 0.7.41 fixes `mix mob.install` on Windows (mob #306).
-      assert content =~ ~s({:mob_dev, "~> 0.7.44", only: :dev, runtime: false})
+      # beam_jni.c calls (MOB-635); 0.9.48 mob_active_division (MOB-636);
+      # 0.9.49 the JNI entry points of io.mob.plugin.MobRuntime, which
+      # MainActivity starts through (MOB-638).
+      assert content =~ ~s({:mob,     "~> 0.9.49"})
+      # mob_dev 0.7.47 generates io.mob.plugin.MobRuntime (MOB-638); 0.7.44
+      # passes the iOS SDK defines the build files apply (MOB-201); 0.7.41
+      # fixes `mix mob.install` on Windows (mob #306).
+      assert content =~ ~s({:mob_dev, "~> 0.7.47", only: :dev, runtime: false})
       assert content =~ ~s({:mob_mishka, "~> 0.2"})
     end
 
@@ -665,17 +668,6 @@ defmodule MobNew.ProjectGeneratorTest do
       assert kt =~ "package com.example.test_app"
     end
 
-    test "MainActivity.kt has correct loadLibrary name", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-
-      kt =
-        File.read!(
-          Path.join(dir, "android/app/src/main/java/com/example/test_app/MainActivity.kt")
-        )
-
-      assert kt =~ ~s[System.loadLibrary("test_app")]
-    end
-
     test "MobBridge.kt NotificationReceiver wires the tap to bring up the app", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
 
@@ -929,12 +921,15 @@ defmodule MobNew.ProjectGeneratorTest do
       assert File.exists?(Path.join(dir, "android/app/src/main/jni/beam_jni.c"))
     end
 
-    test "beam_jni.c has correct APP_MODULE and JNI method names", %{tmp: tmp} do
+    test "beam_jni.c has the app's JNI method names and leaves the start to MobRuntime",
+         %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "android/app/src/main/jni/beam_jni.c"))
-      assert content =~ ~s(#define APP_MODULE    "test_app")
-      assert content =~ "Java_com_example_test_1app_MainActivity_nativeSetActivity"
-      assert content =~ "Java_com_example_test_1app_MainActivity_nativeStartBeam"
+      assert content =~ "Java_com_example_test_1app_MainActivity_nativeNotifyOrientation"
+      # MainActivity declares no nativeSetActivity / nativeStartBeam any more; a
+      # stub for one would call into mob's start path behind MobRuntime's back.
+      refute content =~ "nativeSetActivity"
+      refute content =~ "nativeStartBeam"
     end
 
     test "beam_jni.c has correct BRIDGE_CLASS", %{tmp: tmp} do

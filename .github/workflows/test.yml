@@ -222,14 +222,15 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # The template's compileSdk platform and AGP 9.3's default build-tools.
-      # These must track build.gradle.eex's compileSdk and AGP version.
-      # The runner image already carries both, so there is no SDK cache: this
-      # only fills them in on an image without them. The test runs Gradle with
+      # The template's compileSdk platform (37.1: compileSdk 37 with
+      # compileSdkMinor 1) and AGP 9.3's default build-tools. These must track
+      # build.gradle.eex's compileSdk and AGP version.
+      # There is no SDK cache: this installs whichever of them the runner image
+      # lacks (a ~65 MB platform at most). The test runs Gradle with
       # sdkDownload off, so a package missing here fails loudly.
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-35 build-tools;36.0.0'
+          packages: 'platforms;android-37.1 build-tools;36.0.0'
 
       # Caches ~/.gradle (the wrapper's distribution, AGP, Compose, Kotlin) and
       # validates the template's gradle-wrapper.jar checksum.

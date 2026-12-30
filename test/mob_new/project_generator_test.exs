@@ -220,7 +220,13 @@ defmodule MobNew.ProjectGeneratorTest do
 
     test "generates mix.exs", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      assert File.exists?(Path.join(dir, "mix.exs"))
+      mix_exs_path = Path.join(dir, "mix.exs")
+      assert File.exists?(mix_exs_path)
+
+      mix_exs = File.read!(mix_exs_path)
+      expected_elixir = Mix.Project.config()[:elixir]
+      assert mix_exs =~ ~s(elixir: "#{expected_elixir}")
+      refute mix_exs =~ ~s(elixir: "~> 1.18")
     end
 
     # erl_nif.h defines STATIC_ERLANG_NIF itself when STATIC_ERLANG_NIF_LIBNAME

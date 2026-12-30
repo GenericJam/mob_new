@@ -8,6 +8,13 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
+## [Unreleased]
+
+### Changed
+- **Generated `mix.exs` requires Elixir `~> 1.19` (MOB-596).** Raised
+  `elixir:` in `priv/templates/mob.new/mix.exs.eex` from `~> 1.18` to
+  `~> 1.19` to match `mob`, `mob_dev`, and `mix mob.doctor`.
+
 ## [0.6.35] - 2026-12-27
 
 ### Added

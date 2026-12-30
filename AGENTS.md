@@ -145,6 +145,15 @@ mix test --include integration  # also runs `mix phx.new` subprocesses (~minute)
 The integration tests generate real LV projects in tmp dirs to verify the
 end-to-end output. Worth running locally before publishing a new version.
 
+The Android template's JVM unit tests (`android/app/src/test/java/*Test.kt.eex`)
+run in a generated app with `mix test --only android_jvm` (excluded from a plain
+`mix test`; CI's `android_jvm` job runs it). It needs a JDK 17+, `ANDROID_HOME`
+with the compileSdk platform and AGP's build-tools, and a mob_dev checkout
+(`MOB_DEV_DIR`, default `../mob_dev`) for the `io.mob.plugin` sources the app
+compiles against; no NDK, no OTP runtime. It fails if any template test class
+produced no results, so a new `*Test.kt.eex` is picked up with no change here.
+See `decisions/2026-12-30-android-jvm-unit-test-lane.md`.
+
 From a git worktree (anything not sitting beside `../mob`), the two `--local`
 tests need `MOB_DIR=~/code/mob MOB_DEV_DIR=~/code/mob_dev mix test`; the
 generator resolves local deps relative to the project's parent otherwise, and
@@ -673,7 +682,7 @@ git config core.hooksPath .githooks
   keep a single pending pid/capability slot, and never read empty results as
   `:denied`. The queue's behaviour lives in `MobPermissionQueue.kt` with JVM
   tests in `src/test/java/MobPermissionQueueTest.kt.eex` (run
-  `./gradlew testDebugUnitTest` in a generated app). See
+  `mix test --only android_jvm`). See
   `decisions/2026-10-04-android-permission-queue.md`.
 
 ## The default app is the Mishka Chelekom showcase (via the mob_mishka plugin)

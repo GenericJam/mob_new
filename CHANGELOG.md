@@ -10,6 +10,8 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+## [0.6.36] - 2026-12-30
+
 ### Changed
 - **Android apps target and compile against API 37 (Android 17) (MOB-619,
   MOB-508).** `targetSdk` 35 → 37 and `compileSdk` 35 → 37 with
@@ -91,10 +93,14 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
      and the now unused `java.io.File` and `AtomicBoolean` imports.
   2. `beam_jni.c`: delete `Java_<pkg>_MainActivity_nativeSetActivity`,
      `Java_<pkg>_MainActivity_nativeStartBeam` and `#define APP_MODULE`.
-  3. `MobBridge.kt`: add the `appContext` field and `initContext(context)`
-     before `init(activity)`, reduce `init(activity)` to
-     `activityRef = WeakReference(activity)`, delete `extractOtpIfNeeded` and
-     `copyMobLogos`, and let `getColorScheme` fall back to `appContext`.
+  3. `MobBridge.kt`: replace it with a newly generated app's copy (renaming
+     its package line to yours, and re-applying any edits of your own).
+     Besides the new `appContext` field, `initContext(context)` and the
+     reduced `init(activity)` (no more `extractOtpIfNeeded` /
+     `copyMobLogos`), every call that only needs a `Context` (storage
+     paths, sensors, the torch, audio status and latency, USB, the colour
+     scheme) now goes through `anyContext()`, so it works with no activity;
+     a hand-edited copy that misses some keeps those activity-only.
   4. `mix mob.deploy --native`.
 - **A LiveView app's `MobApp.start/0` ends with `Mob.App.mark_ready()`**
   (mob 0.9.49), which `use Mob.App` does after `on_start/0` in a native app:
@@ -119,10 +125,12 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   too; there is no `kotlinOptions` block to change.
   Then install SDK Platform 37.1 (`sdkmanager "platforms;android-37.1"`;
   AGP fetches it itself unless SDK downloads are off), update the default
-  plugins first (the `mob_camera` and `mob_biometric` releases carrying
-  MOB-619: `mob_biometric` used `FingerprintManager`, which the API 37 SDK
-  removed, and `mob_camera` didn't null-check codec capabilities the API 37
-  SDK marks nullable), then make these edits in `android/app/build.gradle`:
+  plugins first (`{:mob_camera, "~> 0.2.1"}` and `{:mob_biometric,
+  "~> 0.2.1"}` in `mix.exs`, then `mix deps.update mob_camera
+  mob_biometric`; new apps get these ranges: `mob_biometric` 0.2.0 used
+  `FingerprintManager`, which the API 37 SDK removed, and `mob_camera` 0.2.0
+  didn't null-check codec capabilities the API 37 SDK marks nullable), then
+  make these edits in `android/app/build.gradle`:
   - `compileSdk 35` → `compileSdk = 37`, plus a new line
     `compileSdkMinor = 1` under it
   - `targetSdk 35` → `targetSdk 37`

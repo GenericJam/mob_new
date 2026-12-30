@@ -258,7 +258,7 @@ defmodule MobNew.LiveViewPatcher do
       # Path to the mob library repo (native source files for iOS/Android builds).
       mob_dir: Path.join(File.cwd!(), "deps/mob"),
 
-      # Path to your Elixir lib dir (e.g. ~/.local/share/mise/installs/elixir/1.18.4-otp-28/lib).
+      # Path to your Elixir lib dir (e.g. ~/.local/share/mise/installs/elixir/1.20.0-otp-29/lib).
       elixir_lib: System.get_env("MOB_ELIXIR_LIB", :code.lib_dir(:elixir) |> to_string() |> Path.dirname()),
 
       # Open the app from <scheme>://... links: each arrives in Elixir as

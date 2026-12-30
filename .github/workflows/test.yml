@@ -168,6 +168,81 @@ jobs:
         env:
           MOB_DEV_DIR: ${{ github.workspace }}/mob_dev-checkout
 
+  # The Android template ships JVM unit tests for its pure Kotlin rules
+  # (android/app/src/test/java/*Test.kt.eex). This generates an app from the
+  # PR's templates and runs them with `./gradlew testDebugUnitTest` (MOB-632);
+  # test/mob_new/templates/android_jvm_unit_tests_test.exs has the details.
+  # No NDK and no OTP runtime: the unit tests need neither.
+  android_jvm:
+    name: Generated Android JVM unit tests
+    runs-on: ubuntu-latest
+    env:
+      MIX_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+
+      # The generated app references io.mob.plugin sources that mob_dev writes
+      # on every native build; the test writes them with mob_dev's own
+      # generators. A change to them is paired with a mob_dev branch of the
+      # same name (case-insensitive) until it merges; otherwise master.
+      - name: Resolve paired mob_dev branch
+        id: mobdevref
+        run: |
+          branch="${{ github.head_ref || github.ref_name }}"
+          ref=$(git ls-remote --heads https://github.com/GenericJam/mob_dev.git \
+            | awk '{sub("refs/heads/", "", $2); print $2}' \
+            | grep -ix -- "$branch" | head -1 || true)
+          echo "ref=${ref:-master}" >> "$GITHUB_OUTPUT"
+          echo "mob_dev ref: ${ref:-master}"
+
+      - name: Checkout mob_dev (plugin source generators)
+        uses: actions/checkout@v4
+        with:
+          repository: GenericJam/mob_dev
+          ref: ${{ steps.mobdevref.outputs.ref }}
+          path: mob_dev-checkout
+
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: '1.19'
+          otp-version: '28'
+
+      - name: Cache deps + _build (the test job's key)
+        uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+          key: mix-${{ runner.os }}-1.19-28-${{ hashFiles('**/mix.lock') }}
+          restore-keys: mix-${{ runner.os }}-1.19-28-
+
+      # AGP 9 needs JDK 17+.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # The template's compileSdk platform and AGP 9.3's default build-tools.
+      # These must track build.gradle.eex's compileSdk and AGP version.
+      # The runner image already carries both, so there is no SDK cache: this
+      # only fills them in on an image without them. The test runs Gradle with
+      # sdkDownload off, so a package missing here fails loudly.
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;36.0.0'
+
+      # Caches ~/.gradle (the wrapper's distribution, AGP, Compose, Kotlin) and
+      # validates the template's gradle-wrapper.jar checksum.
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: mix deps.get
+
+      - name: ./gradlew testDebugUnitTest in a generated app
+        env:
+          MOB_DEV_DIR: ${{ github.workspace }}/mob_dev-checkout
+        run: mix test --only android_jvm
+        timeout-minutes: 20
+
   security_scan:
     name: Security scan (mix_audit + osv-scanner)
     needs: test

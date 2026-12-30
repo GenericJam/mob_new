@@ -105,7 +105,19 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 ### Upgrading
 - **Existing Android apps (MOB-619)** own their Gradle files; `mix
   mob.doctor` (mob_dev with MOB-619) warns while `targetSdk` is below Play's
-  requirement. Install SDK Platform 37.1 (`sdkmanager "platforms;android-37.1"`;
+  requirement. **First, apps generated before 0.6.16 need the Kotlin 2 /
+  AGP 9 migration (MOB-497)**: if `android/build.gradle` still has AGP 8.x
+  (`com.android.tools.build:gradle:8.2.0`) or
+  `kotlin-gradle-plugin:1.9.22`, or `app/build.gradle` still has
+  `id 'kotlin-android'`, `composeOptions { }` (Compose compiler 1.5.8) or
+  `kotlinOptions { jvmTarget = '1.8' }`, do every step under
+  [0.6.16]'s Upgrading section first (AGP 9.3.3, KGP and
+  compose-compiler-gradle-plugin 2.4.21, Gradle 9.7.0 wrapper, built-in
+  Kotlin). Compose 1.13 needs Kotlin 2.2+, AGP 9.1+ and Java 11, so none of
+  the edits below builds without it. After that migration Kotlin takes its
+  JVM target from `compileOptions`, so the Java 11 edit below covers Kotlin
+  too; there is no `kotlinOptions` block to change.
+  Then install SDK Platform 37.1 (`sdkmanager "platforms;android-37.1"`;
   AGP fetches it itself unless SDK downloads are off), update the default
   plugins first (the `mob_camera` and `mob_biometric` releases carrying
   MOB-619: `mob_biometric` used `FingerprintManager`, which the API 37 SDK

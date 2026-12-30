@@ -57,11 +57,13 @@ defmodule MobNew.Templates.AndroidJvmUnitTestsTest do
     tmp = Path.join(System.tmp_dir!(), "android_jvm_#{System.unique_integer([:positive])}")
     on_exit(fn -> File.rm_rf!(tmp) end)
     {:ok, project} = ProjectGenerator.generate(@app, tmp, no_ios: true)
-    %{tmp: tmp, android: Path.join(project, "android")}
+    # The tests' package honours MOB_BUNDLE_PREFIX, as the generator does.
+    package = ProjectGenerator.assigns(@app, no_ios: true).java_package
+    %{tmp: tmp, android: Path.join(project, "android"), package: package}
   end
 
   test "the generated app's JVM unit tests pass, every template test class among them",
-       %{tmp: tmp, android: android} do
+       %{tmp: tmp, android: android, package: package} do
     unless System.get_env("ANDROID_HOME") || System.get_env("ANDROID_SDK_ROOT") do
       flunk("ANDROID_HOME is not set; this test needs an Android SDK")
     end
@@ -98,7 +100,7 @@ defmodule MobNew.Templates.AndroidJvmUnitTestsTest do
     # A test class that never ran passes as surely as one that passed: each
     # template test must have produced results with at least one test in them.
     for class <- template_test_classes() do
-      xml = Path.join(results, "TEST-com.example.#{@app}.#{class}.xml")
+      xml = Path.join(results, "TEST-#{package}.#{class}.xml")
       assert File.regular?(xml), "#{class} ran no tests (no #{Path.basename(xml)})"
 
       suite = xml |> File.read!() |> suite_counts()

@@ -5,7 +5,7 @@ defmodule <%= module_name %>.MixProject do
     [
       app: :<%= app_name %>,
       version: "0.1.0",
-      elixir: "~> 1.18",
+      elixir: "~> 1.19",
       start_permanent: false,
       deps: deps(),
       aliases: aliases(),

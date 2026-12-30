@@ -394,6 +394,11 @@ defmodule MobNew.LiveViewPatcher do
         # `:cookie`: the node uses the private per-app cookie that
         # `mix mob.deploy` hands to the app.
         Mob.Dist.ensure_started(node: :"#{app_name}_android@127.0.0.1")
+
+        # The app is up: on Android, a plugin's background entry point waiting
+        # for it (a mob_wake job that started the BEAM itself) can deliver.
+        # `use Mob.App` does this after on_start/0; this module doesn't use it.
+        Mob.App.mark_ready()
       end
 
       defp migrations_dir do

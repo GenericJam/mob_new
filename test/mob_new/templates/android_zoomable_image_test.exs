@@ -13,6 +13,7 @@ defmodule MobNew.Templates.AndroidZoomableImageTest do
     source = File.read!(@bridge)
 
     %{
+      source: source,
       image: source |> region("private fun MobImage(", "\n}\n") |> code_only() |> squish(),
       zoom: source |> region("private fun MobZoomableImage(", "\n}\n") |> code_only() |> squish()
     }
@@ -39,11 +40,27 @@ defmodule MobNew.Templates.AndroidZoomableImageTest do
     assert image =~ ~s|if (boolProp(node.props, "zoomable") == true) {|
     assert image =~ ~s|(floatProp(node.props, "max_zoom") ?: 4f).coerceAtLeast(1f)|
     assert image =~ ~s|(floatProp(node.props, "double_tap_zoom") ?: 2.5f).coerceIn(1f, maxZoom)|
-    assert image =~ "MobZoomableImage(model, src, maxZoom, doubleTapZoom, m) return }"
+
+    assert image =~
+             "MobZoomableImage(model, src, maxZoom, doubleTapZoom, imageColorFilter(node.props), m) return }"
 
     # The non-zoomable path is still the plain AsyncImage with the author's
     # content scale.
     assert image =~ "contentScale = contentScale,"
+  end
+
+  # The matrix itself is covered by MobImageColorTest.kt on the JVM.
+  test "grayscale and tint reach both the plain and the zoomable image", %{
+    source: source,
+    image: image,
+    zoom: zoom
+  } do
+    assert image =~ "colorFilter = imageColorFilter(node.props),"
+    assert zoom =~ "colorFilter = colorFilter,"
+
+    filter = source |> region("private fun imageColorFilter(", "\n\n") |> squish()
+    assert filter =~ ~s|boolProp(props, "grayscale") == true|
+    assert filter =~ ~s|longColorProp(props, "tint")|
   end
 
   test "zoom resets when src changes", %{zoom: zoom} do

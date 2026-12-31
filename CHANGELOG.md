@@ -10,6 +10,16 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+### Added
+- **Android draws `<Image>`'s `grayscale` and `tint`**, also with `zoomable`.
+  `grayscale` draws the picture in shades of grey, `tint` multiplies a color
+  over it, and the two together draw it in shades of that color. Theme tokens
+  and color names in `tint` need mob 0.9.52; an ARGB integer works
+  with any. Existing apps copy, from a new project, `MobImageColor.kt` (and its
+  test, `MobImageColorTest.kt`), changing their `package` lines to yours, and,
+  in `MobBridge.kt`, `imageColorFilter`, `MobImage`, `MobZoomableImage` and
+  the `ColorFilter` import.
+
 ### Changed
 - **mob_new and the apps it generates require Elixir 1.20** (`elixir: "~> 1.20"`
   in the generated `mix.exs`; it was `~> 1.19`, and LiveView apps kept

@@ -73,6 +73,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as ComposeSize
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -6387,7 +6388,7 @@ private fun MobImage(node: MobNode, modifier: Modifier) {
     if (boolProp(node.props, "zoomable") == true) {
         val maxZoom = (floatProp(node.props, "max_zoom") ?: 4f).coerceAtLeast(1f)
         val doubleTapZoom = (floatProp(node.props, "double_tap_zoom") ?: 2.5f).coerceIn(1f, maxZoom)
-        MobZoomableImage(model, src, maxZoom, doubleTapZoom, m)
+        MobZoomableImage(model, src, maxZoom, doubleTapZoom, imageColorFilter(node.props), m)
         return
     }
 
@@ -6395,9 +6396,15 @@ private fun MobImage(node: MobNode, modifier: Modifier) {
         model              = model,
         contentDescription = null,
         contentScale       = contentScale,
+        colorFilter        = imageColorFilter(node.props),
         modifier           = m,
     )
 }
+
+// `grayscale` and `tint` on :image, for both the plain and the zoomable one.
+private fun imageColorFilter(props: Map<String, Any?>): ColorFilter? =
+    mobImageColorMatrix(boolProp(props, "grayscale") == true, longColorProp(props, "tint"))
+        ?.let { ColorFilter.colorMatrix(it) }
 
 /**
  * `zoomable: true` on :image. Pinch zooms about the pinch (1x..maxZoom), a
@@ -6424,6 +6431,7 @@ private fun MobZoomableImage(
     src: String?,
     maxZoom: Float,
     doubleTapZoom: Float,
+    colorFilter: ColorFilter?,
     modifier: Modifier,
 ) {
     // Zoom belongs to one picture: a new src starts again at 1x.
@@ -6496,6 +6504,7 @@ private fun MobZoomableImage(
         model              = request,
         contentDescription = null,
         contentScale       = ContentScale.Fit,
+        colorFilter        = colorFilter,
         onSuccess          = {
             picture = it.painter.intrinsicSize
             offset = clamp(offset, scale)

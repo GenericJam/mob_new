@@ -139,6 +139,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
@@ -5634,17 +5635,27 @@ private fun MobButton(node: MobNode, modifier: Modifier) {
     val cornerRad   = floatProp(node.props, "corner_radius") ?: 0f
 
     val fillWidth = boolProp(node.props, "fill_width") ?: false
+    val enabled   = boolProp(node.props, "disabled") != true
 
-    val colors = if (bgColor != Color.Unspecified)
+    // `disabled` (MOB-588): enabled = false drops the click. M3's disabled
+    // colours can't show it: the node's background is also drawn by the
+    // modifier `modifier` carries in, around the Button, so a grey container
+    // would sit inside a full-colour frame. The disabled colours stay the
+    // enabled ones and the whole button, frame included, is drawn at M3's
+    // 38% disabled-content opacity, as on iOS.
+    val colors = (if (bgColor != Color.Unspecified)
         ButtonDefaults.buttonColors(containerColor = bgColor)
     else
         ButtonDefaults.buttonColors()
+    ).let { it.copy(disabledContainerColor = it.containerColor, disabledContentColor = it.contentColor) }
+    val outer = if (enabled) modifier else Modifier.alpha(0.38f).then(modifier)
 
     // fill_width and corner_radius are driven by Elixir props (set in component
     // defaults but overridable per-node). Shape overrides M3's stadium default.
     Button(
         onClick  = { tapHandle?.let { MobBridge.sendTapFor(it, pressNode) } },
-        modifier = if (fillWidth) modifier.fillMaxWidth() else modifier,
+        modifier = if (fillWidth) outer.fillMaxWidth() else outer,
+        enabled  = enabled,
         colors   = colors,
         shape    = RoundedCornerShape(cornerRad.dp),
     ) {

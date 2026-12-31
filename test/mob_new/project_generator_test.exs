@@ -234,12 +234,19 @@ defmodule MobNew.ProjectGeneratorTest do
       assert mix_exs =~ ~s(elixir: "~> 1.20")
     end
 
-    test "pins the device-matching Elixir in .tool-versions", %{tmp: tmp} do
+    # mob_new's own .tool-versions is the device-matching toolchain (Elixir
+    # 1.20.x on the phone's OTP 29 release); generated apps pin the same.
+    test "pins the same Elixir and Erlang as mob_new's .tool-versions", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      tool_versions = File.read!(Path.join(dir, ".tool-versions"))
+      generated = File.read!(Path.join(dir, ".tool-versions"))
+      own = File.read!(Path.expand("../../.tool-versions", __DIR__))
 
-      assert tool_versions =~ ~r/^elixir 1\.20\.\d+-otp-29$/m
-      assert tool_versions =~ ~r/^erlang 29\./m
+      for tool <- ["elixir", "erlang"] do
+        [pin] = Regex.run(~r/^#{tool} \S+$/m, own)
+        assert generated =~ ~r/^#{Regex.escape(pin)}$/m
+      end
+
+      assert generated =~ ~r/^elixir 1\.20\.\d+-otp-29$/m
     end
 
     # erl_nif.h defines STATIC_ERLANG_NIF itself when STATIC_ERLANG_NIF_LIBNAME

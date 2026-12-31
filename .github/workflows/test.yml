@@ -91,7 +91,7 @@ jobs:
           path: |
             deps
             _build
-          key: mix-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('**/mix.lock') }}
+          key: mix-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('mix.lock') }}
           restore-keys: mix-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-
 
       - run: mix deps.get
@@ -180,7 +180,7 @@ jobs:
           path: |
             deps
             _build
-          key: mix-templates-macos-26-${{ hashFiles('**/mix.lock') }}
+          key: mix-templates-macos-26-${{ hashFiles('mix.lock') }}
           restore-keys: mix-templates-macos-26-
 
       - run: mix deps.get
@@ -233,7 +233,7 @@ jobs:
           path: |
             deps
             _build
-          key: mix-${{ runner.os }}-1.20.5-29-${{ hashFiles('**/mix.lock') }}
+          key: mix-${{ runner.os }}-1.20.5-29-${{ hashFiles('mix.lock') }}
           restore-keys: mix-${{ runner.os }}-1.20.5-29-
 
       # AGP 9 needs JDK 17+.
@@ -286,7 +286,7 @@ jobs:
           path: |
             deps
             _build
-          key: mix-${{ runner.os }}-1.20.5-29-${{ hashFiles('**/mix.lock') }}
+          key: mix-${{ runner.os }}-1.20.5-29-${{ hashFiles('mix.lock') }}
           restore-keys: mix-${{ runner.os }}-1.20.5-29-
 
       - run: mix deps.get

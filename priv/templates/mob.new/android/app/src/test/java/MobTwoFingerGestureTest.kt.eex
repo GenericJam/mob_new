@@ -1,0 +1,133 @@
+package <%= java_package %>
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.cos
+import kotlin.math.sin
+
+class MobTwoFingerGestureTest {
+
+    private data class Sent(val value: Double, val velocity: Double, val phase: String)
+
+    private val pinches = mutableListOf<Sent>()
+    private val turns = mutableListOf<Sent>()
+    private val gesture = MobTwoFingerGesture(
+        { value, velocity, phase -> pinches.add(Sent(value, velocity, phase)) },
+        { value, velocity, phase -> turns.add(Sent(value, velocity, phase)) },
+    )
+
+    /** Fingers 1 and 2, [span] px apart at [degrees] (clockwise, y down). */
+    private fun fingers(span: Double, degrees: Double, timeMs: Long, a: Long = 1, b: Long = 2) {
+        val r = Math.toRadians(degrees)
+        gesture.update(a, b, (span * cos(r)).toFloat(), (span * sin(r)).toFloat(), timeMs)
+    }
+
+    private fun assertSent(value: Double, velocity: Double, phase: String, sent: Sent) {
+        assertEquals(phase, sent.phase)
+        assertEquals(value, sent.value, 0.001)
+        assertEquals(velocity, sent.velocity, 0.01)
+    }
+
+    @Test
+    fun aPinchReportsScaleRelativeToItsStart() {
+        fingers(200.0, 0.0, 1000)
+        fingers(220.0, 0.0, 1010)
+        fingers(300.0, 0.0, 1110)
+        fingers(100.0, 0.0, 1210)
+        gesture.end()
+
+        assertEquals(4, pinches.size)
+        assertSent(1.1, 0.0, "began", pinches[0])
+        assertSent(1.5, 4.0, "dragging", pinches[1])
+        assertSent(0.5, -10.0, "dragging", pinches[2])
+        // Closes with the last value and velocity.
+        assertSent(0.5, -10.0, "ended", pinches[3])
+        assertTrue(turns.isEmpty())
+    }
+
+    @Test
+    fun aTurnReportsDegreesClockwise() {
+        fingers(200.0, 30.0, 1000)
+        fingers(200.0, 35.0, 1010)
+        fingers(200.0, 25.0, 1110)
+        gesture.end()
+
+        assertEquals(3, turns.size)
+        assertSent(5.0, 0.0, "began", turns[0])
+        assertSent(-5.0, -100.0, "dragging", turns[1])
+        assertSent(-5.0, -100.0, "ended", turns[2])
+        assertTrue(pinches.isEmpty())
+    }
+
+    @Test
+    fun theAngleDoesNotWrapInEitherDirection() {
+        for (i in 0..40) fingers(200.0, 170.0 + i * 10, 1000L + i * 10)
+        assertEquals(400.0, turns.last().value, 0.01)
+        for (i in 0..80) fingers(200.0, 570.0 - i * 10, 2000L + i * 10)
+        assertEquals(-400.0, turns.last().value, 0.01)
+    }
+
+    @Test
+    fun aRestingPairSendsNothing() {
+        fingers(1000.0, 0.0, 1000)
+        fingers(1005.0, 0.5, 1010)
+        gesture.end()
+        assertTrue(pinches.isEmpty())
+        assertTrue(turns.isEmpty())
+    }
+
+    @Test
+    fun anUnchangedValueIsNotSentAgain() {
+        fingers(200.0, 0.0, 1000)
+        fingers(300.0, 0.0, 1010)
+        fingers(300.0, 0.0, 1020)
+        assertEquals(1, pinches.size)
+    }
+
+    @Test
+    fun twoSamplesInOneMillisecondHaveNoVelocity() {
+        fingers(200.0, 0.0, 1000)
+        fingers(300.0, 0.0, 1010)
+        fingers(400.0, 0.0, 1010)
+        assertSent(2.0, 0.0, "dragging", pinches[1])
+    }
+
+    @Test
+    fun replacingAFingerEndsTheGestureAndMeasuresAfresh() {
+        fingers(200.0, 0.0, 1000)
+        fingers(300.0, 0.0, 1010)
+        // Finger 1 lifted, 3 is far away: no jump, the new pair starts at 1.0.
+        fingers(900.0, 90.0, 1020, a = 2, b = 3)
+        assertEquals(listOf("began", "ended"), pinches.map { it.phase })
+        fingers(990.0, 90.0, 1030, a = 2, b = 3)
+        assertSent(1.1, 0.0, "began", pinches[2])
+        assertTrue(turns.isEmpty())
+    }
+
+    @Test
+    fun endingTwiceSendsOneEnded() {
+        fingers(200.0, 0.0, 1000)
+        fingers(300.0, 0.0, 1010)
+        gesture.end()
+        gesture.end()
+        assertEquals(listOf("began", "ended"), pinches.map { it.phase })
+    }
+
+    @Test
+    fun fingersStartingOnOnePixelGiveAFiniteScale() {
+        gesture.update(1, 2, 0f, 0f, 1000)
+        gesture.update(1, 2, 30f, 0f, 1010)
+        assertEquals(30.0, pinches[0].value, 0.001)
+    }
+
+    @Test
+    fun anUndeclaredPropIsLeftOut() {
+        val only = mutableListOf<String>()
+        val rotateOnly = MobTwoFingerGesture(null) { _, _, phase -> only.add(phase) }
+        rotateOnly.update(1, 2, 100f, 0f, 1000)
+        rotateOnly.update(1, 2, 0f, 200f, 1010)
+        rotateOnly.end()
+        assertEquals(listOf("began", "ended"), only)
+    }
+}

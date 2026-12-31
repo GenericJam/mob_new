@@ -27,7 +27,8 @@ defmodule MobNew.Templates.AndroidGestureWiringTest do
   test "every handler this issue wired is read from the node props", %{bridge: src} do
     for prop <- ~w(on_long_press on_double_tap on_swipe on_swipe_left on_swipe_right
                    on_swipe_up on_swipe_down on_scroll on_scroll_began on_scroll_ended
-                   on_scroll_settled on_top_reached on_scrolled_past on_drag) do
+                   on_scroll_settled on_top_reached on_scrolled_past on_drag
+                   on_pinch on_rotate) do
       assert has?(src, ~s|intProp(node.props, "#{prop}")|),
              "#{prop} is never read — the native sender stays unreachable"
     end
@@ -82,7 +83,9 @@ defmodule MobNew.Templates.AndroidGestureWiringTest do
     for {fun, param} <- [
           {"nativeSendSwipe", "direction"},
           {"nativeSendScroll", "phase"},
-          {"nativeSendDrag", "phase"}
+          {"nativeSendDrag", "phase"},
+          {"nativeSendPinch", "phase"},
+          {"nativeSendRotate", "phase"}
         ] do
       body = jni_body(jni, fun)
       assert body =~ "GetStringUTFChars(env, #{param}, NULL)", "#{fun} should read #{param}"
@@ -350,7 +353,7 @@ defmodule MobNew.Templates.AndroidGestureWiringTest do
 
   test "the press observer never consumes, and always ends what it began", %{bridge: src} do
     [_, block] = String.split(src, "val pressModifier =", parts: 2)
-    [block, _] = String.split(block, "val base = pressModifier", parts: 2)
+    [block, _] = String.split(block, "val twoFingerModifier =", parts: 2)
 
     # Consuming here would take the touch from on_tap, long press and scroll.
     refute block =~ "consume()"
@@ -363,7 +366,32 @@ defmodule MobNew.Templates.AndroidGestureWiringTest do
     # The finally pairs the press_out with every press_in, including when the
     # detector is torn down mid-press.
     assert has?(block, "} finally { if (token >= 0) MobBridge.nativePressEnd(token) }")
-    assert has?(src, "val base = pressModifier.then(nodeModifier(node.props))")
+    assert has?(src, "val base = twoFingerModifier.then(nodeModifier(node.props))")
+  end
+
+  # ── Pinch / rotate ────────────────────────────────────────────────────────
+
+  test "pinch and rotate each reach their own native sender", %{bridge: src, jni: jni} do
+    assert has?(
+             src,
+             "live.pinch?.let { MobBridge.nativeSendPinch(it, scale, velocity, phase) }"
+           )
+
+    assert has?(
+             src,
+             "live.rotate?.let { MobBridge.nativeSendRotate(it, degrees, velocity, phase) }"
+           )
+
+    assert has?(jni, "mob_send_pinch((int)handle, (double)scale, (double)velocity, ph);")
+    assert has?(jni, "mob_send_rotate((int)handle, (double)degrees, (double)velocity, ph);")
+  end
+
+  test "a node with neither pinch nor rotate gets no detector", %{bridge: src} do
+    assert has?(src, """
+           val twoFingerModifier =
+               if (pinchHandle == null && rotateHandle == null) pressModifier
+               else pressModifier.then(mobTwoFingerModifier(node.props, pinchHandle, rotateHandle))
+           """)
   end
 
   # ── helpers ───────────────────────────────────────────────────────────────

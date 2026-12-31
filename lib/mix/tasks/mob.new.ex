@@ -121,6 +121,7 @@ defmodule Mix.Tasks.Mob.New do
               AndroidManifest.xml
               java/com/example/APP_NAME/MainActivity.kt
               java/com/example/APP_NAME/MobBridge.kt
+              java/com/example/APP_NAME/MobImageColor.kt
               java/com/example/APP_NAME/MobJson.kt
               java/com/example/APP_NAME/MobNode.kt
               java/com/example/APP_NAME/MobPermissionQueue.kt
@@ -395,6 +396,7 @@ defmodule Mix.Tasks.Mob.New do
           "android/app/src/main/AndroidManifest.xml",
           "#{java_dir}/MainActivity.kt",
           "#{java_dir}/MobBridge.kt",
+          "#{java_dir}/MobImageColor.kt",
           "#{java_dir}/MobJson.kt",
           "#{java_dir}/MobNode.kt",
           "#{java_dir}/MobPermissionQueue.kt",

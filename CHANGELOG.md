@@ -10,6 +10,39 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+### Added
+- The Android template carries USB control transfers for
+  `Mob.VendorUsb.control_transfer/5`, which needs the mob release that has it.
+  An existing app copies `MobBridge.kt`, the new `MobUsbSession.kt` and
+  `beam_jni.c` from a freshly generated one (under `android/app/src/main/`);
+  without them, control transfers answer `:unsupported`.
+
+### Changed
+- **New apps need mob 0.9.51** (`{:mob, "~> 0.9.51"}`). The generated
+  `beam_jni.c` calls `mob_deliver_vendor_usb_control_complete`, which 0.9.51
+  exports, and `stop_reading/2` now waits for the reads, which 0.9.51 runs on
+  a dirty scheduler. An existing app that copies the new template files needs
+  the same floor.
+- `Mob.VendorUsb.bulk_write/4` refuses a `:timeout_ms` of `0` ("wait
+  forever" to Android) or over 60 s with `:invalid_timeout`, in the template as
+  in mob: a session's transfers run one at a time, so it would hold up the rest.
+
+### Fixed
+- **USB reads no longer drop what a pausing device sent.** The read loop used
+  100 ms `bulkTransfer` calls, and one that timed out in the middle of a
+  transfer lost the bytes already received. Reads now stay queued with the
+  kernel, 16 at a time, with no timeout.
+- **USB writes and control transfers run in the order called**, one at a time
+  per session. Each write ran on a thread of its own, so two quick
+  `Mob.VendorUsb.bulk_write/4` calls could swap places.
+- **USB sessions end cleanly.** `stop_reading/2` returns once the queued reads
+  are back, with their data delivered first. `close/2` runs after the writes
+  called before it, and `:closed` is the session's last event, with no
+  `:data` after it. On unplug, writes still waiting are dropped and a single
+  `:disconnected` (`:detached`, or `:io_error` when the reads notice first)
+  comes last; it could come twice before. Two `start_reading/3` calls at once
+  start one read loop.
+
 ## [0.6.36] - 2026-12-30
 
 ### Changed

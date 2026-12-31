@@ -505,6 +505,15 @@ Java_<%= jni_package %>_MobBridge_nativeDeliverVendorUsbWriteComplete(JNIEnv* en
 }
 
 JNIEXPORT void JNICALL
+Java_<%= jni_package %>_MobBridge_nativeDeliverVendorUsbControlComplete(JNIEnv* env, jclass cls,
+    jlong pid, jint session_id, jbyteArray bytes, jint len) {
+    jbyte* buf = len > 0 ? (*env)->GetByteArrayElements(env, bytes, NULL) : NULL;
+    mob_deliver_vendor_usb_control_complete(pid, (int)session_id, (const uint8_t*)buf,
+                                            buf ? (size_t)len : 0);
+    if (buf) (*env)->ReleaseByteArrayElements(env, bytes, buf, JNI_ABORT);
+}
+
+JNIEXPORT void JNICALL
 Java_<%= jni_package %>_MobBridge_nativeDeliverVendorUsbEvent(JNIEnv* env, jclass cls,
     jlong pid, jint session_id, jstring tag, jstring reason) {
     const char* ct = (*env)->GetStringUTFChars(env, tag, NULL);

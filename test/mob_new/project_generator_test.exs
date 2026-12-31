@@ -94,6 +94,18 @@ defmodule MobNew.ProjectGeneratorTest do
       end
     end
 
+    test "whitespace-only MOB_BUNDLE_PREFIX falls back to com.example" do
+      System.put_env("MOB_BUNDLE_PREFIX", " ")
+
+      try do
+        assigns = ProjectGenerator.assigns("my_app")
+        assert assigns.bundle_id == "com.example.my_app"
+        assert assigns.java_path == "com/example/my_app"
+      after
+        System.delete_env("MOB_BUNDLE_PREFIX")
+      end
+    end
+
     test "java_package matches bundle_id" do
       a = ProjectGenerator.assigns("cool_app")
       assert a.java_package == a.bundle_id

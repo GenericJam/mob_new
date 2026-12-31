@@ -56,6 +56,69 @@ defmodule MobNew.LiveViewPatcher do
   def mob_bridge_element, do: @mob_bridge_element
 
   @doc """
+  Sets the project's `elixir:` requirement to `"~> 1.20"`, the same floor the
+  native template's `mix.exs` declares.
+
+  The phone runs OTP 29 with the Elixir standard library copied from the build
+  machine, and Elixir 1.20 is the first release that supports OTP 29, so a
+  Phoenix project's own (older) floor would let `mix` start on an Elixir that
+  can't build the app.
+
+  Only the `elixir:` string in the keyword list `def project` returns is
+  rewritten, in place: the rest of the file keeps its text and comments. Leaves
+  the content unchanged when that key is absent or already `"~> 1.20"`.
+  """
+  def require_elixir(content) do
+    # The literal encoder keeps line/column metadata on the requirement string.
+    with {:ok, ast} <-
+           Code.string_to_quoted(content,
+             columns: true,
+             token_metadata: true,
+             literal_encoder: &{:ok, {:__block__, &2, [&1]}}
+           ),
+         {line, column} <- project_elixir_position(ast) do
+      replace_string_at(content, line, column, ~s("~> 1.20"))
+    else
+      _ -> content
+    end
+  end
+
+  defp project_elixir_position(ast) do
+    {_, position} =
+      Macro.prewalk(ast, nil, fn
+        {:def, _, [{:project, _, args}, [{{:__block__, _, [:do]}, body}]]} = node, nil
+        when args in [nil, []] ->
+          {node, elixir_requirement_position(body)}
+
+        node, acc ->
+          {node, acc}
+      end)
+
+    position
+  end
+
+  defp elixir_requirement_position({:__block__, _, [keyword]}) when is_list(keyword) do
+    Enum.find_value(keyword, fn
+      {{:__block__, _, [:elixir]}, {:__block__, meta, [requirement]}}
+      when is_binary(requirement) and requirement != "~> 1.20" ->
+        if meta[:delimiter] == ~s("), do: {meta[:line], meta[:column]}
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp elixir_requirement_position(_body), do: nil
+
+  defp replace_string_at(content, line, column, replacement) do
+    lines = String.split(content, "\n")
+    text = Enum.at(lines, line - 1)
+    {before, rest} = String.split_at(text, column - 1)
+    rest = Regex.replace(~r/\A"(?:[^"\\]|\\.)*"/, rest, replacement)
+    lines |> List.replace_at(line - 1, before <> rest) |> Enum.join("\n")
+  end
+
+  @doc """
   Injects the MobHook definition and registration into the given `app.js` content.
 
   Idempotent: returns unchanged content if MobHook is already present.
@@ -258,7 +321,7 @@ defmodule MobNew.LiveViewPatcher do
       # Path to the mob library repo (native source files for iOS/Android builds).
       mob_dir: Path.join(File.cwd!(), "deps/mob"),
 
-      # Path to your Elixir lib dir (e.g. ~/.local/share/mise/installs/elixir/1.20.0-otp-29/lib).
+      # Path to your Elixir lib dir (e.g. ~/.local/share/mise/installs/elixir/1.20.5-otp-29/lib).
       elixir_lib: System.get_env("MOB_ELIXIR_LIB", :code.lib_dir(:elixir) |> to_string() |> Path.dirname()),
 
       # Open the app from <scheme>://... links: each arrives in Elixir as

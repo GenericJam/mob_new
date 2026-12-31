@@ -12,16 +12,35 @@ concurrency:
 
 jobs:
   test:
-    name: Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }}
+    name: Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }}${{ matrix.experimental && ' (look-ahead, non-blocking)' || '' }}
     runs-on: ubuntu-latest
+    # The look-ahead cell runs the next Elixir release candidate so its new
+    # warnings and breakages show up early; it never blocks a merge.
+    continue-on-error: ${{ matrix.experimental }}
     env:
       MIX_ENV: test
     strategy:
       fail-fast: false
       matrix:
+        # Generated apps need Elixir 1.20+: the phone runs OTP 29 and gets the
+        # build machine's Elixir standard library, and 1.20 is the first Elixir
+        # that supports OTP 29. 1.20.0 / OTP 28 is the oldest toolchain mob_new
+        # supports; 1.20.5 / OTP 29 matches the device runtime.
+        # setup-beam only resolves a pre-release with exact versions and
+        # version-type strict.
         include:
-          - elixir: '1.19'
+          - elixir: '1.20.0'
             otp: '28'
+            experimental: false
+            version-type: loose
+          - elixir: '1.20.5'
+            otp: '29'
+            experimental: false
+            version-type: loose
+          - elixir: '1.21.0-rc.0'
+            otp: '29.1.2'
+            experimental: true
+            version-type: strict
     steps:
       - uses: actions/checkout@v4
 
@@ -64,6 +83,7 @@ jobs:
         with:
           elixir-version: ${{ matrix.elixir }}
           otp-version: ${{ matrix.otp }}
+          version-type: ${{ matrix.version-type }}
 
       - name: Cache deps + _build
         uses: actions/cache@v4
@@ -71,7 +91,7 @@ jobs:
           path: |
             deps
             _build
-          key: mix-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('**/mix.lock') }}
+          key: mix-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('mix.lock') }}
           restore-keys: mix-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-
 
       - run: mix deps.get
@@ -160,7 +180,7 @@ jobs:
           path: |
             deps
             _build
-          key: mix-templates-macos-26-${{ hashFiles('**/mix.lock') }}
+          key: mix-templates-macos-26-${{ hashFiles('mix.lock') }}
           restore-keys: mix-templates-macos-26-
 
       - run: mix deps.get
@@ -204,8 +224,8 @@ jobs:
 
       - uses: erlef/setup-beam@v1
         with:
-          elixir-version: '1.19'
-          otp-version: '28'
+          elixir-version: '1.20.5'
+          otp-version: '29'
 
       - name: Cache deps + _build (the test job's key)
         uses: actions/cache@v4
@@ -213,8 +233,8 @@ jobs:
           path: |
             deps
             _build
-          key: mix-${{ runner.os }}-1.19-28-${{ hashFiles('**/mix.lock') }}
-          restore-keys: mix-${{ runner.os }}-1.19-28-
+          key: mix-${{ runner.os }}-1.20.5-29-${{ hashFiles('mix.lock') }}
+          restore-keys: mix-${{ runner.os }}-1.20.5-29-
 
       # AGP 9 needs JDK 17+.
       - uses: actions/setup-java@v4
@@ -257,8 +277,8 @@ jobs:
 
       - uses: erlef/setup-beam@v1
         with:
-          elixir-version: '1.19'
-          otp-version: '28'
+          elixir-version: '1.20.5'
+          otp-version: '29'
 
       - name: Cache deps + _build (reuse test job's key)
         uses: actions/cache@v4
@@ -266,8 +286,8 @@ jobs:
           path: |
             deps
             _build
-          key: mix-${{ runner.os }}-1.19-28-${{ hashFiles('**/mix.lock') }}
-          restore-keys: mix-${{ runner.os }}-1.19-28-
+          key: mix-${{ runner.os }}-1.20.5-29-${{ hashFiles('mix.lock') }}
+          restore-keys: mix-${{ runner.os }}-1.20.5-29-
 
       - run: mix deps.get
       - run: mix deps.compile

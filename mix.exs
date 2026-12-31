@@ -14,7 +14,7 @@ defmodule MobNew.MixProject do
     [
       app: :mob_new,
       version: "0.6.37",
-      elixir: "~> 1.19",
+      elixir: "~> 1.20",
       deps: deps(),
       aliases: aliases(),
       description: "Project generator for the Mob mobile framework",

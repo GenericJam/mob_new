@@ -6,6 +6,11 @@ defmodule MobNew.ProjectGeneratorTest do
   alias MobNew.ProjectGenerator
   alias MobNew.Templates.Lint
 
+  # xmerl isn't one of mob_new's applications, so Mix prunes it from the code
+  # path the compiler checks against; the manifest XML test puts it back with
+  # Mix.ensure_application!/1 before calling it.
+  @compile {:no_warn_undefined, :xmerl_scan}
+
   defp required_zig_version do
     Path.expand("../../.tool-versions", __DIR__)
     |> File.read!()
@@ -223,10 +228,25 @@ defmodule MobNew.ProjectGeneratorTest do
       mix_exs_path = Path.join(dir, "mix.exs")
       assert File.exists?(mix_exs_path)
 
+      # The phone runs OTP 29 with the build machine's Elixir standard
+      # library; Elixir 1.20 is the first release that supports OTP 29.
       mix_exs = File.read!(mix_exs_path)
-      expected_elixir = Mix.Project.config()[:elixir]
-      assert mix_exs =~ ~s(elixir: "#{expected_elixir}")
-      refute mix_exs =~ ~s(elixir: "~> 1.18")
+      assert mix_exs =~ ~s(elixir: "~> 1.20")
+    end
+
+    # mob_new's own .tool-versions is the device-matching toolchain (Elixir
+    # 1.20.x on the phone's OTP 29 release); generated apps pin the same.
+    test "pins the same Elixir and Erlang as mob_new's .tool-versions", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      generated = File.read!(Path.join(dir, ".tool-versions"))
+      own = File.read!(Path.expand("../../.tool-versions", __DIR__))
+
+      for tool <- ["elixir", "erlang"] do
+        [pin] = Regex.run(~r/^#{tool} \S+$/m, own)
+        assert generated =~ ~r/^#{Regex.escape(pin)}$/m
+      end
+
+      assert generated =~ ~r/^elixir 1\.20\.\d+-otp-29$/m
     end
 
     # erl_nif.h defines STATIC_ERLANG_NIF itself when STATIC_ERLANG_NIF_LIBNAME
@@ -2851,6 +2871,7 @@ defmodule MobNew.ProjectGeneratorTest do
       content = File.read!(Path.join(dir, "mix.exs"))
       assert content =~ ":mob"
       assert content =~ ":mob_dev"
+      assert content =~ ~s(elixir: "~> 1.20")
     end
 
     @tag :integration

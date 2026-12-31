@@ -10,6 +10,15 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+### Changed
+- **mob_new and the apps it generates require Elixir 1.20** (`elixir: "~> 1.20"`
+  in the generated `mix.exs`; it was `~> 1.19`, and LiveView apps kept
+  Phoenix's older floor). The phone runs OTP 29 and gets its Elixir standard
+  library from the machine that builds the app, and Elixir 1.20 is the first
+  release that supports OTP 29.
+  The generated `.tool-versions` pins `elixir 1.20.5-otp-29`. Install the
+  archive with Elixir 1.20 or later (OTP 29 to match the phone).
+
 ## [0.6.37] - 2026-12-31
 
 ### Added

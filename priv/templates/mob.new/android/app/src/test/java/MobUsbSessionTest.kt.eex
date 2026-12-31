@@ -36,6 +36,8 @@ class MobUsbSessionTest {
         }
 
         override fun cancel() {
+            port.cancelling.incrementAndGet()
+            port.cancelGate?.await()
             if (port.loseOnCancel) return
             if (port.pending.remove(this)) port.finished.put(this)
         }
@@ -62,6 +64,8 @@ class MobUsbSessionTest {
         @Volatile var awaitThrows = false
         @Volatile var loseOnCancel = false
         @Volatile var gate: CountDownLatch? = null
+        @Volatile var cancelGate: CountDownLatch? = null
+        val cancelling = AtomicInteger()
 
         override fun newRead(size: Int): MobUsbRead = FakeRead().also { reads += it }
 
@@ -196,6 +200,24 @@ class MobUsbSessionTest {
     }
 
     @Test
+    fun aLoopStartedDuringAStopIsStoppedBeforeItReturns() {
+        session.startReading(caller, 64)
+        allReadsQueued()
+        port.cancelGate = CountDownLatch(1)
+        val stopper = Thread { session.stopReading() }.apply { start() }
+        eventually("stop under way") { port.cancelling.get() > 0 }
+
+        assertTrue(session.startReading(caller, 64))
+        port.cancelGate!!.countDown()
+        stopper.join(5000)
+
+        assertFalse("stopReading returned", stopper.isAlive)
+        assertEquals("no read left with the kernel", 0, port.pending.size)
+        assertTrue(port.reads.all { it.closed })
+        events.quiet()
+    }
+
+    @Test
     fun stopReadingDeliversWhatTheReadsHoldThenNothing() {
         session.startReading(caller, 64)
         allReadsQueued()
@@ -302,6 +324,16 @@ class MobUsbSessionTest {
         assertEquals("disconnected $owner io_error", events.next())
         assertTrue(port.closed.get())
         assertTrue(port.reads.all { it.closed })
+        assertEquals("reads closed before the connection", 0, port.closedWithKernel.get())
+    }
+
+    @Test
+    fun writesThatWouldWaitForeverAreRefused() {
+        assertTrue(session.write(caller, ByteArray(1), 0))
+        assertEquals("error $caller invalid_timeout", events.next())
+        assertTrue(session.write(caller, ByteArray(1), 60_001))
+        assertEquals("error $caller invalid_timeout", events.next())
+        assertEquals(emptyList<String>(), port.log)
     }
 
     @Test

@@ -17,6 +17,16 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   `beam_jni.c` from a freshly generated one (under `android/app/src/main/`);
   without them, control transfers answer `:unsupported`.
 
+### Changed
+- **New apps need mob 0.9.51** (`{:mob, "~> 0.9.51"}`). The generated
+  `beam_jni.c` calls `mob_deliver_vendor_usb_control_complete`, which 0.9.51
+  exports, and `stop_reading/2` now waits for the reads, which 0.9.51 runs on
+  a dirty scheduler. An existing app that copies the new template files needs
+  the same floor.
+- `Mob.VendorUsb.bulk_write/4` refuses a `:timeout_ms` of `0` ("wait
+  forever" to Android) or over 60 s with `:invalid_timeout`, in the template as
+  in mob: a session's transfers run one at a time, so it would hold up the rest.
+
 ### Fixed
 - **USB reads no longer drop what a pausing device sent.** The read loop used
   100 ms `bulkTransfer` calls, and one that timed out in the middle of a
@@ -32,10 +42,6 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   `:disconnected` (`:detached`, or `:io_error` when the reads notice first)
   comes last; it could come twice before. Two `start_reading/3` calls at once
   start one read loop.
-
-These need mob's `stop_reading/2` on a dirty scheduler (the mob release with
-`control_transfer/5`); on an older mob, `stop_reading/2` holds a normal
-scheduler for up to about a tenth of a second.
 
 ## [0.6.36] - 2026-12-30
 

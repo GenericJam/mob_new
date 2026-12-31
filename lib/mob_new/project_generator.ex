@@ -1360,10 +1360,15 @@ defmodule MobNew.ProjectGenerator do
 
       {mob_dep, mob_dev_dep, mob_mishka_dep, mob_dir}
     else
-      # Floor at 0.9.49, not "~> 0.9". Generated code depends on a specific
+      # Floor at 0.9.51, not "~> 0.9". Generated code depends on a specific
       # mob, and each dependency fails late and confusingly under a looser
       # constraint:
       #
+      #   * beam_jni.c's `nativeDeliverVendorUsbControlComplete` calls
+      #     `mob_deliver_vendor_usb_control_complete`, new in 0.9.51 with
+      #     `Mob.VendorUsb.control_transfer/5`, and MobUsbSession's
+      #     `stopReading` waits for the reads, which 0.9.51 runs on a dirty
+      #     scheduler. On an older mob the Android native build fails to link.
       #   * MainActivity starts the runtime through io.mob.plugin.MobRuntime,
       #     whose JNI entry points mob exports from 0.9.49 (MOB-638: the BEAM
       #     starts per process, so a background worker can start it with no
@@ -1455,7 +1460,7 @@ defmodule MobNew.ProjectGenerator do
       #     Box accessibility props are validated and encoded from 0.7.32.
       #
       # `~>` still allows the whole 0.9.x line above the floor.
-      mob_dep = ~s({:mob,     "~> 0.9.49"})
+      mob_dep = ~s({:mob,     "~> 0.9.51"})
       # mob_dev 0.7.47 generates io.mob.plugin.MobRuntime, which MainActivity
       # starts the runtime through (MOB-638); with an older one the Android
       # build fails on an unresolved reference.

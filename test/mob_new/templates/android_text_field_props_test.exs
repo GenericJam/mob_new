@@ -33,10 +33,40 @@ defmodule MobNew.Templates.AndroidTextFieldPropsTest do
   test "max_length rejects an over-long edit before it is shown or sent", %{field: field} do
     assert field =~ ~s|val maxLength = intProp(node.props, "max_length") ?: 0|
 
+    # Decided with `uppercase`, on the uppercased text; nothing is shown or
+    # sent for a rejected edit. MobTextEditTest runs the rule itself.
+    assert field =~
+             "onValueChange = onValueChange@{ raw -> val text = editor.edit(field.text, raw.text, raw.composition != null, uppercase, maxLength) ?: return@onValueChange"
+
+    # A value the BEAM pushes ends any composition the editor was tracking.
+    assert field =~ "sync.rendered(incoming, field.text)?.let { adopted -> editor.reset()"
+
     # Only a lengthening edit is refused, so a value set past the limit can
     # still be shortened.
     assert field =~
-             "onValueChange = onValueChange@{ new -> if (maxLength > 0 && new.text.length > maxLength && new.text.length > field.text.length) { return@onValueChange }"
+             "if (maxLength > 0 && text.length > maxLength && text.length > old.length) return null"
+  end
+
+  test "autocapitalize, autocorrect, uppercase and accessibility_label match iOS",
+       %{field: field} do
+    assert field =~ ~s|val uppercase = boolProp(node.props, "uppercase") == true|
+    # The email and url keyboards type literally, as on iOS.
+    assert field =~
+             ~s|val literalKeyboard = (node.props["keyboard"] as? String).let { it == "email" \|\| it == "url" }|
+
+    assert field =~ "uppercase -> KeyboardCapitalization.Characters"
+
+    assert field =~
+             ~s|literalKeyboard \|\| node.props["autocapitalize"] == "none" -> KeyboardCapitalization.None|
+
+    assert field =~
+             ~s|if (uppercase \|\| literalKeyboard \|\| boolProp(node.props, "autocorrect") == false) false else null|
+
+    assert field =~
+             "KeyboardOptions( capitalization = capitalization, autoCorrectEnabled = autoCorrectEnabled,"
+
+    assert field =~ ~s|val accessibilityLabel = node.props["accessibility_label"] as? String|
+    assert field =~ "Modifier.semantics { contentDescription = accessibilityLabel }"
   end
 
   test "lines makes the field multi-line with return inserting a newline", %{field: field} do

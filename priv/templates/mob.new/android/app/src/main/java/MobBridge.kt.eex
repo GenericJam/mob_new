@@ -148,6 +148,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
@@ -5679,6 +5680,21 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
         "url"     -> KeyboardType.Uri
         else      -> KeyboardType.Text
     }
+    // The input traits iOS's MobNode extension computes (MobInputEvents.swift),
+    // from the same props. An address is typed literally, so the email and url
+    // keyboards get neither capitals nor autocorrect; `uppercase` opens the
+    // keyboard in caps and turns autocorrect off. Unset leaves Android's default.
+    val uppercase = boolProp(node.props, "uppercase") == true
+    val literalKeyboard = (node.props["keyboard"] as? String).let { it == "email" || it == "url" }
+    val capitalization = when {
+        uppercase -> KeyboardCapitalization.Characters
+        literalKeyboard || node.props["autocapitalize"] == "none" -> KeyboardCapitalization.None
+        else -> KeyboardCapitalization.Unspecified
+    }
+    val autoCorrectEnabled =
+        if (uppercase || literalKeyboard || boolProp(node.props, "autocorrect") == false) false else null
+    val accessibilityLabel = node.props["accessibility_label"] as? String
+
     // `lines: n` (n > 1) makes the field multi-line and n rows tall. Return
     // then inserts a newline, as on iOS, unless the screen asked for a
     // specific return key; on_submit is only meaningful single-line.
@@ -5730,6 +5746,7 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
     val epoch = LocalRenderEpoch.current
     val slotEpoch = MobBridge.LocalSlotEpoch.current
     val sync = remember(slotEpoch) { MobTextSync() }
+    val editor = remember(slotEpoch) { MobTextEditor() }
     val fieldSaver = remember(isSecure, controlled, incoming) {
         mobTextFieldSaver(isSecure, incoming.takeIf { controlled })
     }
@@ -5777,6 +5794,7 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
         seenEpoch = epoch
         if (controlled) {
             sync.rendered(incoming, field.text)?.let { adopted ->
+                editor.reset()
                 field = TextFieldValue(adopted, TextRange(adopted.length))
             }
         }
@@ -5869,13 +5887,13 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
 
     TextField(
         value         = field,
-        onValueChange = onValueChange@{ new ->
-            // Rejected outright, as a web input with maxlength does. Only a
-            // lengthening edit: a value the BEAM set past the limit must
-            // still be deletable.
-            if (maxLength > 0 && new.text.length > maxLength && new.text.length > field.text.length) {
-                return@onValueChange
-            }
+        onValueChange = onValueChange@{ raw ->
+            // `uppercase` and `max_length` (MobTextEditor): an over-long edit
+            // is rejected outright, as a web input with maxlength does.
+            val text = editor.edit(field.text, raw.text, raw.composition != null, uppercase, maxLength)
+                ?: return@onValueChange
+            val new = if (text == raw.text) raw else
+                TextFieldValue(text, TextRange(mobTextCaret(raw.selection.end, raw.text, text)))
             val textChanged = new.text != field.text
             field = if (caretAtEnd) new.copy(selection = TextRange(new.text.length)) else new
             // A caret move or an IME composition update is not an edit.
@@ -5898,6 +5916,10 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
             )
         },
         modifier      = tfModifier
+            .then(
+                if (accessibilityLabel != null) Modifier.semantics { contentDescription = accessibilityLabel }
+                else Modifier
+            )
             .focusRequester(focusRequester)
             .onFocusChanged { state ->
                 focus.focused = state.isFocused
@@ -5917,7 +5939,12 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
         maxLines        = if (multiline) lines else 1,
         visualTransformation =
             if (isSecure) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+        keyboardOptions = KeyboardOptions(
+            capitalization = capitalization,
+            autoCorrectEnabled = autoCorrectEnabled,
+            keyboardType = keyboardType,
+            imeAction = imeAction,
+        ),
         keyboardActions = KeyboardActions(onAny = {
             submitHandle?.let { MobBridge.nativeSendSubmit(it) }
             // dismiss for terminal actions; Next intentionally keeps keyboard open
@@ -5926,6 +5953,66 @@ private fun MobTextField(node: MobNode, modifier: Modifier) {
         shape           = shape,
         colors          = fieldColors,
     )
+}
+
+/**
+ * The text a field shows for the user's edit of [old] into [proposed], or null
+ * to reject the edit and keep [old]: `uppercase` and `max_length` decided in
+ * one pass, as iOS decides them (ios/MobTextEditRule.swift in mob).
+ *
+ * The text is uppercased first and [maxLength] measures the result, in UTF-16
+ * units as the web counts, so a character that expands when uppercased
+ * (ß → SS) and crosses the limit is rejected like any other over-long edit.
+ * Only a lengthening edit is rejected: a longer value the screen set can still
+ * be shortened. Values the screen sets never come through here; both props
+ * apply to what the user types.
+ */
+internal fun mobTextEdit(old: String, proposed: String, uppercase: Boolean, maxLength: Int): String? {
+    val text = if (uppercase) proposed.uppercase() else proposed
+    if (maxLength > 0 && text.length > maxLength && text.length > old.length) return null
+    return text
+}
+
+/**
+ * Where the caret goes in [accepted], the text shown for [proposed], given its
+ * offset [caret] in [proposed] (ios/MobTextEditRule.swift's `caret`).
+ * Uppercased, it stays after the same character, even where characters before
+ * or after it expanded (ß → SS); otherwise (an edit put back) it keeps its
+ * distance from the end.
+ */
+internal fun mobTextCaret(caret: Int, proposed: String, accepted: String): Int {
+    val at = caret.coerceIn(0, proposed.length)
+    if (accepted == proposed.uppercase()) return proposed.substring(0, at).uppercase().length
+    return (accepted.length - (proposed.length - at)).coerceAtLeast(0)
+}
+
+/**
+ * Applies [mobTextEdit] to a field's edits around IME composition, as iOS
+ * does. Composing text is not uppercased: rewriting it under the IME
+ * duplicates or drops characters on some keyboards. The commit, which ends the
+ * composition, is judged as one edit of the text before it, so a committed
+ * `ß` that becomes `SS` past `max_length` puts that text back.
+ */
+internal class MobTextEditor {
+    private var composeBase: String? = null
+
+    /** The text to show for the user's edit of [shown] into [proposed], or null to ignore it. */
+    fun edit(shown: String, proposed: String, composing: Boolean, uppercase: Boolean, maxLength: Int): String? {
+        if (composing) {
+            if (composeBase == null) composeBase = shown
+            return mobTextEdit(shown, proposed, uppercase = false, maxLength = maxLength)
+        }
+        val base = composeBase ?: return mobTextEdit(shown, proposed, uppercase, maxLength)
+        composeBase = null
+        // Returned even when it is what the field shows, so a rejected commit
+        // still ends the composition instead of being ignored with it.
+        return mobTextEdit(base, proposed, uppercase, maxLength) ?: base
+    }
+
+    /** Forgets a composition the BEAM's value replaced. */
+    fun reset() {
+        composeBase = null
+    }
 }
 
 /** Whether a text field's TextField has focus, as onFocusChanged last said. */

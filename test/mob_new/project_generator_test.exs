@@ -4213,10 +4213,16 @@ defmodule MobNew.ProjectGeneratorTest do
   # assertion covers the .gitignore semantics (negations, anchoring) rather
   # than substring matches. The user's global excludes file is bypassed.
   defp git_ignored?(dir, rel) do
-    {_, 0} = System.cmd("git", ["init", "-q"], cd: dir)
+    # A GIT_DIR inherited from a git hook would point both commands at
+    # mob_new's own repo (and `git init` would make it bare).
+    env = for var <- ~w(GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR), do: {var, nil}
+    {_, 0} = System.cmd("git", ["init", "-q"], cd: dir, env: env)
 
     {_, status} =
-      System.cmd("git", ["-c", "core.excludesFile=/dev/null", "check-ignore", "-q", rel], cd: dir)
+      System.cmd("git", ["-c", "core.excludesFile=/dev/null", "check-ignore", "-q", rel],
+        cd: dir,
+        env: env
+      )
 
     status == 0
   end

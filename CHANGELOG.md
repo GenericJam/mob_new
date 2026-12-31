@@ -10,12 +10,17 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+## [0.6.37] - 2026-12-31
+
 ### Added
 - The Android template carries USB control transfers for
-  `Mob.VendorUsb.control_transfer/5`, which needs the mob release that has it.
+  `Mob.VendorUsb.control_transfer/5`, which needs mob 0.9.51.
   An existing app copies `MobBridge.kt`, the new `MobUsbSession.kt` and
-  `beam_jni.c` from a freshly generated one (under `android/app/src/main/`);
-  without them, control transfers answer `:unsupported`.
+  `beam_jni.c` (under `android/app/src/main/`) from an app freshly generated
+  with the same name and bundle ID, since those files carry the package name,
+  bundle ID and JNI symbol names; with any other app's files, keep your own
+  `package` lines, bundle ID, `#define BRIDGE_CLASS` and `Java_…` names.
+  Without them, control transfers answer `:unsupported`.
 - **Android: `text_field` reads `autocapitalize`, `autocorrect`, `uppercase`
   and `accessibility_label`, as iOS does (thanks @xtian, GenericJam/mob#318).**
   `autocapitalize: :none` turns automatic capitals off and `autocorrect: false`
@@ -29,8 +34,9 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   `mobTextEdit` and `mobTextCaret` functions and `MobTextEditor` class below
   it, from a freshly generated project's `MobBridge.kt`, with the
   `androidx.compose.ui.text.input.KeyboardCapitalization` import (and
-  optionally the JVM test `MobTextEditTest.kt`), then rebuild with
-  `mix mob.deploy --native`. Without them, Android ignores the four props.
+  optionally the JVM test `MobTextEditTest.kt`, with its `package` line
+  changed to yours), then rebuild with `mix mob.deploy --native`. Without
+  them, Android ignores the four props.
 
 ### Changed
 - **New apps need mob 0.9.51** (`{:mob, "~> 0.9.51"}`). The generated
@@ -46,14 +52,15 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 - **USB reads no longer drop what a pausing device sent.** The read loop used
   100 ms `bulkTransfer` calls, and one that timed out in the middle of a
   transfer lost the bytes already received. Reads now stay queued with the
-  kernel, 16 at a time, with no timeout.
+  kernel, 16 at a time, with no timeout, and each `:data` message carries up
+  to 16 KiB.
 - **USB writes and control transfers run in the order called**, one at a time
   per session. Each write ran on a thread of its own, so two quick
   `Mob.VendorUsb.bulk_write/4` calls could swap places.
 - **USB sessions end cleanly.** `stop_reading/2` returns once the queued reads
   are back, with their data delivered first. `close/2` runs after the writes
-  called before it, and `:closed` is the session's last event, with no
-  `:data` after it. On unplug, writes still waiting are dropped and a single
+  and control transfers called before it, and `:closed` is the session's last
+  event, with no `:data` after it. On unplug, writes still waiting are dropped and a single
   `:disconnected` (`:detached`, or `:io_error` when the reads notice first)
   comes last; it could come twice before. Two `start_reading/3` calls at once
   start one read loop.

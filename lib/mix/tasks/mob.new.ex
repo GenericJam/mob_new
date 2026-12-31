@@ -123,6 +123,7 @@ defmodule Mix.Tasks.Mob.New do
               java/com/example/APP_NAME/MobBridge.kt
               java/com/example/APP_NAME/MobImageColor.kt
               java/com/example/APP_NAME/MobJson.kt
+              java/com/example/APP_NAME/MobMediaStoreSave.kt
               java/com/example/APP_NAME/MobNode.kt
               java/com/example/APP_NAME/MobPermissionQueue.kt
               java/com/example/APP_NAME/MobTextSync.kt
@@ -399,6 +400,7 @@ defmodule Mix.Tasks.Mob.New do
           "#{java_dir}/MobBridge.kt",
           "#{java_dir}/MobImageColor.kt",
           "#{java_dir}/MobJson.kt",
+          "#{java_dir}/MobMediaStoreSave.kt",
           "#{java_dir}/MobNode.kt",
           "#{java_dir}/MobPermissionQueue.kt",
           "#{java_dir}/MobTextSync.kt",

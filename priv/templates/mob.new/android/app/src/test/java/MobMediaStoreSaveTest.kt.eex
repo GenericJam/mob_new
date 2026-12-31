@@ -1,0 +1,78 @@
+package <%= java_package %>
+
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class MobMediaStoreSaveTest {
+
+    private val file = ByteArray(100_000) { it.toByte() }
+    private val written = ByteArrayOutputStream()
+    private val calls = mutableListOf<String>()
+
+    private fun save(
+        entry: String? = "entry",
+        out: OutputStream? = written,
+        publish: () -> Int = { 1 },
+        delete: () -> Unit = {},
+    ) = mobSaveToMediaStore(
+        source = file.inputStream(),
+        insert = { entry },
+        open = { out },
+        publish = { calls += "publish $it"; publish() },
+        delete = { calls += "delete $it"; delete() },
+    )
+
+    private fun fullDisk() = object : OutputStream() {
+        override fun write(b: Int) = throw IOException("disk full")
+    }
+
+    @Test
+    fun aSavedFileIsCopiedWholeThenPublishedAndKept() {
+        save(publish = { assertEquals(file.size, written.size()); 1 })
+        assertArrayEquals(file, written.toByteArray())
+        assertEquals(listOf("publish entry"), calls)
+    }
+
+    @Test
+    fun noOutputStreamIsAFailureNotAnEmptySave() {
+        assertThrows(IOException::class.java) { save(out = null) }
+        assertEquals(listOf("delete entry"), calls)
+    }
+
+    @Test
+    fun aFailedCopyDeletesTheEntry() {
+        assertThrows(IOException::class.java) { save(out = fullDisk()) }
+        assertEquals(listOf("delete entry"), calls)
+    }
+
+    @Test
+    fun aFailedPublishDeletesTheEntry() {
+        assertThrows(IllegalStateException::class.java) { save(publish = { error("refused") }) }
+        assertEquals(listOf("publish entry", "delete entry"), calls)
+    }
+
+    @Test
+    fun anEntryThatWasNotPublishedIsAFailureAndDeleted() {
+        assertThrows(IOException::class.java) { save(publish = { 0 }) }
+        assertEquals(listOf("publish entry", "delete entry"), calls)
+    }
+
+    @Test
+    fun aFailedDeleteDoesNotHideTheFirstError() {
+        val e = assertThrows(IOException::class.java) {
+            save(out = fullDisk(), delete = { error("gone") })
+        }
+        assertEquals("disk full", e.message)
+    }
+
+    @Test
+    fun noEntryIsAFailureWithNothingToDelete() {
+        assertThrows(IOException::class.java) { save(entry = null) }
+        assertEquals(emptyList<String>(), calls)
+    }
+}

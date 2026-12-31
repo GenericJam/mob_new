@@ -2738,10 +2738,36 @@ object MobBridge {
         return ctx.getExternalFilesDir(envType)?.absolutePath
     }
 
+    // One thread, so saves run, and their replies arrive, in the order they were
+    // asked for.
+    private val mediaStoreSaves = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "MobMediaStoreSave").apply { isDaemon = true }
+    }
+
+    // The copy runs off the calling thread, which is a BEAM scheduler: a long
+    // video takes many seconds. The file is still opened on it, so an app that
+    // deletes the file straight after the call does not lose the save.
     @JvmStatic
     fun storage_save_to_media_store(pid: Long, path: String, type: String) {
+        val source = try { java.io.FileInputStream(path) } catch (_: Exception) { null }
+        mediaStoreSaves.execute {
+            source.use { saveToMediaStore(pid, path, type, it) }
+        }
+    }
+
+    private fun saveToMediaStore(
+        pid: Long,
+        path: String,
+        type: String,
+        source: java.io.InputStream?,
+    ) {
         val ctx = anyContext() ?: run {
             nativeDeliverAtom3(pid, "storage", "error", "no_context")
+            return
+        }
+        // Android 9's media library has neither this volume nor pending entries.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            nativeDeliverAtom3(pid, "storage", "error", "save_failed")
             return
         }
         val file = java.io.File(path)
@@ -2763,19 +2789,23 @@ object MobBridge {
                 android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
         }
         try {
+            val input = source ?: throw java.io.FileNotFoundException(path)
             val values = android.content.ContentValues().apply {
                 put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, file.name)
                 put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mimeType)
                 put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            val uri = ctx.contentResolver.insert(collection, values)
-                ?: throw Exception("insert returned null")
-            ctx.contentResolver.openOutputStream(uri)?.use { out ->
-                file.inputStream().use { it.copyTo(out) }
+            val published = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
             }
-            values.clear()
-            values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
-            ctx.contentResolver.update(uri, values, null, null)
+            val library = ctx.contentResolver
+            mobSaveToMediaStore(
+                source  = input,
+                insert  = { library.insert(collection, values) },
+                open    = { library.openOutputStream(it) },
+                publish = { library.update(it, published, null, null) },
+                delete  = { library.delete(it, null, null) },
+            )
             val json = org.json.JSONArray().apply {
                 put(org.json.JSONObject().put("path", path))
             }.toString()

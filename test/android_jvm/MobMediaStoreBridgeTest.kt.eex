@@ -1,0 +1,165 @@
+package <%= java_package %>
+
+import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.net.Uri
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowContentResolver
+
+/**
+ * MobBridge.storage_save_to_media_store as the NIF calls it, against a media
+ * provider of the test's own. Only the JNI replies are replaced.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    application = Application::class,
+    instrumentedPackages = ["<%= java_package %>"],
+    shadows = [ShadowReplies::class],
+)
+class MobMediaStoreBridgeTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val context get() = RuntimeEnvironment.getApplication()
+    private lateinit var media: FakeMedia
+
+    @Before
+    fun setUp() {
+        ShadowReplies.replies.clear()
+        media = Robolectric.setupContentProvider(FakeMedia::class.java, "media")
+        MobBridge.initContext(context)
+    }
+
+    private fun photo(name: String, bytes: ByteArray): File =
+        folder.newFile(name).apply { writeBytes(bytes) }
+
+    private fun save(file: File, pid: Long = PID) =
+        MobBridge.storage_save_to_media_store(pid, file.path, "auto")
+
+    private fun reply(): String? = ShadowReplies.replies.poll(10, TimeUnit.SECONDS)
+
+    @Test
+    fun savesReturnAtOnceAndReplyOnceEachInOrder() {
+        media.gate = CountDownLatch(1)
+        val one = photo("one.jpg", ByteArray(200_000) { it.toByte() })
+        val two = photo("two.jpg", byteArrayOf(1, 2, 3))
+        val bytes = listOf(one.readBytes(), two.readBytes())
+        save(one, pid = 1)
+        save(two, pid = 2)
+        // Both calls are back although the library hasn't answered the first;
+        // the app may delete its files now.
+        assertTrue(ShadowReplies.replies.isEmpty())
+        assertTrue(one.delete() && two.delete())
+        media.gate.countDown()
+
+        assertEquals("1 saved_to_library one.jpg", reply())
+        assertEquals("2 saved_to_library two.jpg", reply())
+        assertNull(ShadowReplies.replies.poll(200, TimeUnit.MILLISECONDS))
+        assertEquals(listOf("insert 1", "publish 1", "insert 2", "publish 2"), media.calls)
+        for (i in 0..1) assertArrayEquals(bytes[i], media.files[i].toByteArray())
+    }
+
+    @Test
+    fun anUnpublishedEntryIsNotReportedAsSaved() {
+        media.published = 0
+        save(photo("one.jpg", byteArrayOf(1)))
+        assertEquals("$PID error save_failed", reply())
+        assertEquals(listOf("insert 1", "publish 1", "delete 1"), media.calls)
+    }
+
+    @Test
+    fun aMissingFileIsAFailureThatInsertsNothing() {
+        save(File(folder.root, "none.jpg"))
+        assertEquals("$PID error save_failed", reply())
+        assertEquals(emptyList<String>(), media.calls)
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun android9RepliesThatItCannotSave() {
+        save(photo("one.jpg", byteArrayOf(1)))
+        assertEquals("$PID error save_failed", reply())
+        assertEquals(emptyList<String>(), media.calls)
+    }
+
+    private companion object {
+        const val PID = 7L
+    }
+}
+
+/** The media library: numbers its entries and records what is done to them. */
+class FakeMedia : ContentProvider() {
+    val calls: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+    val files = mutableListOf<ByteArrayOutputStream>()
+    @Volatile var gate = CountDownLatch(0)
+    @Volatile var published = 1
+
+    override fun onCreate() = true
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri {
+        gate.await(10, TimeUnit.SECONDS)
+        val out = ByteArrayOutputStream()
+        files += out
+        val entry = Uri.withAppendedPath(uri, "${files.size}")
+        shadowOf(context!!.contentResolver).registerOutputStream(entry, out)
+        calls += "insert ${files.size}"
+        return entry
+    }
+
+    override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<String>?): Int {
+        calls += "publish ${uri.lastPathSegment}"
+        return published
+    }
+
+    override fun delete(uri: Uri, s: String?, a: Array<String>?): Int {
+        calls += "delete ${uri.lastPathSegment}"
+        return 1
+    }
+
+    override fun query(u: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?) = null
+
+    override fun getType(uri: Uri) = null
+}
+
+/** MobBridge's JNI replies, recorded instead of linked. */
+@Implements(MobBridge::class)
+class ShadowReplies {
+    companion object {
+        val replies = LinkedBlockingQueue<String>()
+
+        @Implementation
+        @JvmStatic
+        fun nativeDeliverFileResult(pid: Long, event: String, sub: String, json: String?) {
+            val path = org.json.JSONArray(json).getJSONObject(0).getString("path")
+            replies.add("$pid $sub ${File(path).name}")
+        }
+
+        @Implementation
+        @JvmStatic
+        fun nativeDeliverAtom3(pid: Long, a1: String, a2: String, a3: String) {
+            replies.add("$pid $a2 $a3")
+        }
+    }
+}

@@ -11,15 +11,31 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 ## [Unreleased]
 
 ### Added
-- `MobBridge.kt` and `beam_jni.c` carry USB control transfers for
-  `Mob.VendorUsb.control_transfer/5`. Needs the mob release that has it.
+- The Android template carries USB control transfers for
+  `Mob.VendorUsb.control_transfer/5`, which needs the mob release that has it.
+  An existing app copies `MobBridge.kt`, the new `MobUsbSession.kt` and
+  `beam_jni.c` from a freshly generated one (under `android/app/src/main/`);
+  without them, control transfers answer `:unsupported`.
 
 ### Fixed
-- **USB reads no longer lose data.** A device that paused for 100 ms in the
-  middle of a transfer lost the bytes already received. Reads now stay queued
-  with the kernel, several at a time, which also makes them faster.
-- **USB writes keep their order.** Each ran on a thread of its own, so two
-  quick `Mob.VendorUsb.bulk_write/4` calls could swap places.
+- **USB reads no longer drop what a pausing device sent.** The read loop used
+  100 ms `bulkTransfer` calls, and one that timed out in the middle of a
+  transfer lost the bytes already received. Reads now stay queued with the
+  kernel, 16 at a time, with no timeout.
+- **USB writes and control transfers run in the order called**, one at a time
+  per session. Each write ran on a thread of its own, so two quick
+  `Mob.VendorUsb.bulk_write/4` calls could swap places.
+- **USB sessions end cleanly.** `stop_reading/2` returns once the queued reads
+  are back, with their data delivered first. `close/2` runs after the writes
+  called before it, and `:closed` is the session's last event, with no
+  `:data` after it. On unplug, writes still waiting are dropped and a single
+  `:disconnected` (`:detached`, or `:io_error` when the reads notice first)
+  comes last; it could come twice before. Two `start_reading/3` calls at once
+  start one read loop.
+
+These need mob's `stop_reading/2` on a dirty scheduler (the mob release with
+`control_transfer/5`); on an older mob, `stop_reading/2` holds a normal
+scheduler for up to about a tenth of a second.
 
 ## [0.6.36] - 2026-12-30
 

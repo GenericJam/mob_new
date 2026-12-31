@@ -8,7 +8,7 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
-## [Unreleased]
+## [0.7.1] - 2026-12-31
 
 ### Fixed
 - **A whitespace-only `MOB_BUNDLE_PREFIX` no longer gives a bundle id with an

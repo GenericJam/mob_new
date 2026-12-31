@@ -509,7 +509,7 @@ defmodule MobNew.ProjectGenerator do
     # OTP 29 matches the device runtime tarballs. Java 17 LTS is required for Gradle.
     # The exact Zig version is deliberate: generated native build files track it.
     erlang 29.1.2
-    elixir 1.20.0-otp-29
+    elixir 1.20.5-otp-29
     java temurin-17.0.18
     zig #{@required_zig_version}
     """,
@@ -668,15 +668,24 @@ defmodule MobNew.ProjectGenerator do
       content = File.read!(path)
 
       patched =
-        MobNew.LiveViewPatcher.inject_deps(
-          content,
+        content
+        |> MobNew.LiveViewPatcher.inject_deps(
           a.mob_dep,
           a.mob_dev_dep,
           if(a.blank, do: nil, else: a.mob_mishka_dep)
         )
+        |> MobNew.LiveViewPatcher.require_elixir()
 
       File.write!(path, patched)
-      Mix.shell().info([:green, "* patch ", :reset, path, " (added mob deps)"])
+
+      Mix.shell().info([
+        :green,
+        "* patch ",
+        :reset,
+        path,
+        " (added mob deps, requires Elixir ~> 1.20)"
+      ])
+
       :ok
     else
       {:error, "mix.exs not found in #{project_dir}"}

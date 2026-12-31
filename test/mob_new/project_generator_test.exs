@@ -6,6 +6,11 @@ defmodule MobNew.ProjectGeneratorTest do
   alias MobNew.ProjectGenerator
   alias MobNew.Templates.Lint
 
+  # xmerl isn't one of mob_new's applications, so Mix prunes it from the code
+  # path the compiler checks against; the manifest XML test puts it back with
+  # Mix.ensure_application!/1 before calling it.
+  @compile {:no_warn_undefined, :xmerl_scan}
+
   defp required_zig_version do
     Path.expand("../../.tool-versions", __DIR__)
     |> File.read!()
@@ -223,10 +228,18 @@ defmodule MobNew.ProjectGeneratorTest do
       mix_exs_path = Path.join(dir, "mix.exs")
       assert File.exists?(mix_exs_path)
 
+      # The phone runs OTP 29 with the build machine's Elixir standard
+      # library; Elixir 1.20 is the first release that supports OTP 29.
       mix_exs = File.read!(mix_exs_path)
-      expected_elixir = Mix.Project.config()[:elixir]
-      assert mix_exs =~ ~s(elixir: "#{expected_elixir}")
-      refute mix_exs =~ ~s(elixir: "~> 1.18")
+      assert mix_exs =~ ~s(elixir: "~> 1.20")
+    end
+
+    test "pins the device-matching Elixir in .tool-versions", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      tool_versions = File.read!(Path.join(dir, ".tool-versions"))
+
+      assert tool_versions =~ ~r/^elixir 1\.20\.\d+-otp-29$/m
+      assert tool_versions =~ ~r/^erlang 29\./m
     end
 
     # erl_nif.h defines STATIC_ERLANG_NIF itself when STATIC_ERLANG_NIF_LIBNAME
@@ -2851,6 +2864,7 @@ defmodule MobNew.ProjectGeneratorTest do
       content = File.read!(Path.join(dir, "mix.exs"))
       assert content =~ ":mob"
       assert content =~ ":mob_dev"
+      assert content =~ ~s(elixir: "~> 1.20")
     end
 
     @tag :integration

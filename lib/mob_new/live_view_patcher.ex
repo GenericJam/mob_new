@@ -56,6 +56,20 @@ defmodule MobNew.LiveViewPatcher do
   def mob_bridge_element, do: @mob_bridge_element
 
   @doc """
+  Sets the project's `elixir:` requirement to `"~> 1.20"`, the same floor the
+  native template's `mix.exs` declares.
+
+  The phone runs OTP 29 with the Elixir standard library copied from the build
+  machine, and Elixir 1.20 is the first release that supports OTP 29, so a
+  Phoenix project's own (older) floor would let `mix` start on an Elixir that
+  can't build the app. Leaves the content unchanged when it has no `elixir:`
+  requirement.
+  """
+  def require_elixir(content) do
+    Regex.replace(~r/^(\s*elixir:\s*)"[^"]*"/m, content, ~s(\\1"~> 1.20"), global: false)
+  end
+
+  @doc """
   Injects the MobHook definition and registration into the given `app.js` content.
 
   Idempotent: returns unchanged content if MobHook is already present.
@@ -258,7 +272,7 @@ defmodule MobNew.LiveViewPatcher do
       # Path to the mob library repo (native source files for iOS/Android builds).
       mob_dir: Path.join(File.cwd!(), "deps/mob"),
 
-      # Path to your Elixir lib dir (e.g. ~/.local/share/mise/installs/elixir/1.20.0-otp-29/lib).
+      # Path to your Elixir lib dir (e.g. ~/.local/share/mise/installs/elixir/1.20.5-otp-29/lib).
       elixir_lib: System.get_env("MOB_ELIXIR_LIB", :code.lib_dir(:elixir) |> to_string() |> Path.dirname()),
 
       # Open the app from <scheme>://... links: each arrives in Elixir as

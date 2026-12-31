@@ -120,6 +120,38 @@ defmodule MobNew.LiveViewPatcherTest do
     end
   end
 
+  describe "require_elixir/1" do
+    test "raises a Phoenix project's Elixir floor to ~> 1.20" do
+      mix_exs = """
+      defmodule MyApp.MixProject do
+        use Mix.Project
+
+        def project do
+          [
+            app: :my_app,
+            version: "0.1.0",
+            elixir: "~> 1.15",
+            deps: deps()
+          ]
+        end
+
+        defp deps, do: [{:phoenix, "~> 1.8"}]
+      end
+      """
+
+      result = LiveViewPatcher.require_elixir(mix_exs)
+
+      assert result =~ ~s(      elixir: "~> 1.20",\n)
+      refute result =~ "1.15"
+      assert result =~ ~s({:phoenix, "~> 1.8"})
+    end
+
+    test "leaves a mix.exs without an elixir requirement unchanged" do
+      mix_exs = "defmodule MyApp.MixProject do\n  def project, do: [app: :my_app]\nend\n"
+      assert LiveViewPatcher.require_elixir(mix_exs) == mix_exs
+    end
+  end
+
   # ── inject_deps/3 ─────────────────────────────────────────────────────────────
 
   describe "inject_deps/3" do

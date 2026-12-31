@@ -15,6 +15,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -27,8 +31,9 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 
 /**
- * Real pointer events through RenderNode: an on_pinch box inside a scroll, as
- * MobBridge.kt builds it. Only the JNI senders are replaced.
+ * Real pointer events through RenderNode: a box with on_pinch, on_rotate or
+ * both inside a scroll, as MobBridge.kt builds it. Only the JNI senders are
+ * replaced.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -42,16 +47,26 @@ class MobTwoFingerPointerTest {
     val rule = createComposeRule()
 
     /** One screen: its slot epoch and the handles its render registered. */
-    private data class Shown(val epoch: Int, val handle: Int, val pinches: Boolean = true)
+    private data class Shown(val epoch: Int, val pinch: Int?, val rotate: Int? = null)
 
-    private var shown by mutableStateOf(Shown(epoch = 1, handle = 100))
+    private var shown by mutableStateOf(Shown(epoch = 1, pinch = 100))
 
     @Before
-    fun forget() = ShadowSenders.sent.clear()
+    fun forget() {
+        ShadowSenders.sent.clear()
+        ShadowSenders.throttles.clear()
+    }
 
     private fun tree(s: Shown): MobNode {
         val props = mutableMapOf<String, Any?>("height" to 280, "on_tap" to TAP)
-        if (s.pinches) props["on_pinch"] = s.handle
+        s.pinch?.let {
+            props["on_pinch"] = it
+            props["pinch_config"] = JSONObject("""{"throttle_ms": 40, "delta_threshold": 0.05}""")
+        }
+        s.rotate?.let {
+            props["on_rotate"] = it
+            props["rotate_config"] = JSONObject("""{"throttle_ms": 80, "delta_threshold": 3}""")
+        }
         val box = MobNode("box", props, emptyList())
         val rest = MobNode("box", mapOf("height" to 3000), emptyList())
         val column = MobNode("column", emptyMap(), listOf(box, rest))
@@ -79,6 +94,25 @@ class MobTwoFingerPointerTest {
         for (i in 1..10) {
             updatePointerTo(0, Offset(200f, 200f - i * 15f))
             updatePointerTo(1, Offset(200f, 250f - i * 10f))
+            move()
+        }
+    }
+
+    /**
+     * Both fingers turn 60 degrees clockwise about (150, 150), from [from] to
+     * [to] px away from it.
+     */
+    private fun TouchInjectionScope.twist(from: Float = 50f, to: Float = from) {
+        fun finger(side: Int, step: Int): Offset {
+            val angle = PI / 3 * step / 10
+            val radius = side * (from + (to - from) * step / 10)
+            return Offset(150f + radius * cos(angle).toFloat(), 150f + radius * sin(angle).toFloat())
+        }
+        down(0, finger(-1, 0))
+        down(1, finger(1, 0))
+        for (i in 1..10) {
+            updatePointerTo(0, finger(-1, i))
+            updatePointerTo(1, finger(1, i))
             move()
         }
     }
@@ -122,6 +156,48 @@ class MobTwoFingerPointerTest {
     }
 
     @Test
+    fun aTwistSendsRotateAloneAndNeitherScrollsNorTaps() {
+        shown = Shown(epoch = 1, pinch = null, rotate = 110)
+        show()
+        touch { twist(); liftOneThenTheOther() }
+        assertEquals(0, scrolled())
+        val expected =
+            listOf("rotate 110 began") + List(9) { "rotate 110 dragging" } + "rotate 110 ended"
+        assertEquals(expected, phases)
+        assertEquals("rotate 110 began 6.00", ShadowSenders.sent.first())
+        assertEquals("rotate 110 ended 60.00", ShadowSenders.sent.last())
+    }
+
+    @Test
+    fun oneGestureFeedsPinchAndRotateEachOnItsOwnHandle() {
+        shown = Shown(epoch = 1, pinch = 100, rotate = 110)
+        show()
+        touch { twist(from = 40f, to = 80f); up(0); up(1) }
+        for ((stream, end) in listOf("pinch 100" to "2.00", "rotate 110" to "60.00")) {
+            val sent = ShadowSenders.sent.filter { it.startsWith(stream) }
+            assertTrue(sent.first().startsWith("$stream began"))
+            assertEquals("$stream ended $end", sent.last())
+            assertEquals(11, sent.size)
+        }
+        assertEquals(22, ShadowSenders.sent.size)
+    }
+
+    @Test
+    fun eachPropsThrottleReachesItsOwnHandleOnEveryRender() {
+        shown = Shown(epoch = 1, pinch = 100, rotate = 110)
+        show()
+        rule.runOnIdle {
+            assertEquals(setOf("100 40 0.05", "110 80 3.0"), ShadowSenders.throttles.toSet())
+            ShadowSenders.throttles.clear()
+            shown = Shown(epoch = 1, pinch = 101, rotate = 111)
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            assertEquals(setOf("101 40 0.05", "111 80 3.0"), ShadowSenders.throttles.toSet())
+        }
+    }
+
+    @Test
     fun aSecondFingerStopsADragUnderWay() {
         show()
         touch { down(0, Offset(200f, 270f)); for (i in 1..5) moveTo(0, Offset(200f, 270f - i * 10f)) }
@@ -143,7 +219,7 @@ class MobTwoFingerPointerTest {
     fun aRenderMidGestureKeepsItGoingOnTheNewHandle() {
         show()
         touch { pinch() }
-        rule.runOnIdle { ShadowSenders.sent.clear(); shown = Shown(epoch = 1, handle = 101) }
+        rule.runOnIdle { ShadowSenders.sent.clear(); shown = Shown(epoch = 1, pinch = 101) }
         rule.waitForIdle()
         touch { moveTo(0, Offset(200f, 20f)); up(0); up(1) }
         rule.runOnIdle { assertEquals(listOf("pinch 101 dragging", "pinch 101 ended"), phases) }
@@ -153,11 +229,12 @@ class MobTwoFingerPointerTest {
     fun aPinchDoesNotReachTheNextScreen() {
         show()
         touch { pinch() }
-        rule.runOnIdle { ShadowSenders.sent.clear(); shown = Shown(epoch = 2, handle = 200) }
+        rule.runOnIdle { ShadowSenders.sent.clear(); shown = Shown(epoch = 2, pinch = 200) }
         rule.waitForIdle()
         touch { moveTo(0, Offset(200f, 20f)); liftOneThenTheOther() }
         assertEquals(0, scrolled())
-        // Only the old screen's own handle, which mob refuses by then.
+        // Only the old screen's own handle. Its render generation is over, so
+        // mob's snapTap drops it (native_event_handle_test.exs there).
         rule.runOnIdle { assertEquals(listOf("pinch 100 ended"), phases) }
 
         ShadowSenders.sent.clear()
@@ -172,7 +249,7 @@ class MobTwoFingerPointerTest {
     fun aFingerLeftFromAPinchDoesNotScrollTheNextScreen() {
         show()
         touch { pinch(); up(0) }
-        rule.runOnIdle { ShadowSenders.sent.clear(); shown = Shown(epoch = 2, handle = 200) }
+        rule.runOnIdle { ShadowSenders.sent.clear(); shown = Shown(epoch = 2, pinch = 200) }
         rule.waitForIdle()
         touch { for (i in 1..5) moveTo(1, Offset(200f, 150f - i * 20f)); up(1) }
         assertEquals(0, scrolled())
@@ -189,11 +266,31 @@ class MobTwoFingerPointerTest {
 class ShadowSenders {
     companion object {
         val sent = mutableListOf<String>()
+        val throttles = mutableListOf<String>()
 
         @Implementation
         @JvmStatic
         fun nativeSendPinch(handle: Int, scale: Double, velocity: Double, phase: String) {
             sent.add("pinch $handle $phase %.2f".format(java.util.Locale.ROOT, scale))
+        }
+
+        @Implementation
+        @JvmStatic
+        fun nativeSendRotate(handle: Int, degrees: Double, velocity: Double, phase: String) {
+            sent.add("rotate $handle $phase %.2f".format(java.util.Locale.ROOT, degrees))
+        }
+
+        @Implementation
+        @JvmStatic
+        fun nativeSetThrottleConfig(
+            handle: Int,
+            throttleMs: Int,
+            debounceMs: Int,
+            deltaThreshold: Double,
+            leading: Int,
+            trailing: Int,
+        ) {
+            throttles.add("$handle $throttleMs $deltaThreshold")
         }
 
         @Implementation

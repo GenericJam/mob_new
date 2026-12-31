@@ -25,7 +25,8 @@ internal fun interface MobGestureEmit {
  * natively, per handle, in mob_send_pinch / mob_send_rotate.
  */
 internal class MobTwoFingerGesture(pinch: MobGestureEmit?, rotate: MobGestureEmit?) {
-    // The change iOS's two recognizers wait for by default before they begin.
+    // SwiftUI's defaults for the same two gestures (minimumScaleDelta 0.01,
+    // minimumAngleDelta 1 degree), which mob's iOS side leaves in place.
     private val scale = pinch?.let { MobGestureStream(rest = 1.0, slop = 0.01, it) }
     private val turn = rotate?.let { MobGestureStream(rest = 0.0, slop = 1.0, it) }
 

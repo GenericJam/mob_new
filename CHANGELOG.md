@@ -29,6 +29,35 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   The generated `.tool-versions` pins `elixir 1.20.5-otp-29`. Install the
   archive with Elixir 1.20 or later (OTP 29 to match the phone).
 
+### Fixed
+- **`on_pinch` and `on_rotate` work on Android.** `Mob.Renderer` sent both,
+  with their `pinch_config` / `rotate_config`, and mob's Android half could
+  deliver them, but `MobBridge.kt` never read the props, so the documented
+  events only arrived on iOS. Two fingers on a node now send `{:pinch, tag,
+  %{scale: ..}}` and `{:rotate, tag, %{degrees: ..}}` with iOS's phases and
+  units, starting where SwiftUI's gestures do by default (1 %, 1°), throttled
+  natively per handler. One finger still taps the node or scrolls its parent;
+  two belong to the gesture until both are up, so they don't scroll, tap or
+  long-press (a list still flinging
+  when the first finger lands does keep scrolling). A pinch that navigates
+  sends nothing to the next screen. A node with neither prop gets no
+  detector. See `decisions/2026-12-31-two-fingers-belong-to-the-gesture.md`.
+
+### Upgrading
+- Existing Android apps that use `on_pinch` or `on_rotate`: copy
+  `MobTwoFingerGesture.kt` from a new app (keep your `package` line), then
+  bring over from its `MobBridge.kt` the `nativeSendPinch` /
+  `nativeSendRotate` declarations, `MobTwoFingerHandles`, `MobTwoFingerKey`,
+  `mobTwoFingerModifier`
+  and the "Pinch / rotate" block of `RenderNodeInner` with the `val base` line
+  after it, and from `beam_jni.c` the `nativeSendPinch` and `nativeSendRotate`
+  functions, with your app's JNI package in their names. Without the
+  `beam_jni.c` half the first pinch throws `UnsatisfiedLinkError`. The code
+  builds on two earlier bridge changes, which an app from before them ports
+  first: `ApplyThrottleConfig` with `nativeSetThrottleConfig` (MOB-134, in
+  [0.4.31]) and the `pressModifier` block (MOB-380, "Added" in [0.6.5]). It
+  also needs `LocalSlotEpoch` (MOB-146, in [0.4.32]).
+
 ## [0.6.37] - 2026-12-31
 
 ### Added
@@ -83,32 +112,6 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   `:disconnected` (`:detached`, or `:io_error` when the reads notice first)
   comes last; it could come twice before. Two `start_reading/3` calls at once
   start one read loop.
-- **`on_pinch` and `on_rotate` work on Android.** `Mob.Renderer` sent both,
-  with their `pinch_config` / `rotate_config`, and mob's Android half could
-  deliver them, but `MobBridge.kt` never read the props, so the documented
-  events only arrived on iOS. Two fingers on a node now send `{:pinch, tag,
-  %{scale: ..}}` and `{:rotate, tag, %{degrees: ..}}` with iOS's phases, units
-  and start thresholds (1 %, 1°), throttled natively per handler. One finger
-  still taps the node or scrolls its parent; two belong to the gesture until
-  both are up, so they don't scroll, tap or long-press (a list still flinging
-  when the first finger lands does keep scrolling). A pinch that navigates
-  sends nothing to the next screen. A node with neither prop gets no
-  detector. See `decisions/2026-12-31-two-fingers-belong-to-the-gesture.md`.
-
-### Upgrading
-- Existing Android apps that use `on_pinch` or `on_rotate`: copy
-  `MobTwoFingerGesture.kt` from a new app (keep your `package` line), then
-  bring over from its `MobBridge.kt` the `nativeSendPinch` /
-  `nativeSendRotate` declarations, `MobTwoFingerHandles`, `MobTwoFingerKey`,
-  `mobTwoFingerModifier`
-  and the "Pinch / rotate" block of `RenderNodeInner` with the `val base` line
-  after it, and from `beam_jni.c` the `nativeSendPinch` and `nativeSendRotate`
-  functions, with your app's JNI package in their names. Without the
-  `beam_jni.c` half the first pinch throws `UnsatisfiedLinkError`. The code
-  builds on two earlier bridge changes, which an app from before them ports
-  first: `ApplyThrottleConfig` with `nativeSetThrottleConfig` (MOB-134, in
-  [0.4.31]) and the `pressModifier` block (MOB-380, "Added" in [0.6.5]). It
-  also needs `LocalSlotEpoch` (MOB-146, in [0.4.32]).
 
 ## [0.6.36] - 2026-12-30
 

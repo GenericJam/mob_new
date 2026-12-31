@@ -26,16 +26,21 @@ jobs:
         # build machine's Elixir standard library, and 1.20 is the first Elixir
         # that supports OTP 29. 1.20.0 / OTP 28 is the oldest toolchain mob_new
         # supports; 1.20.5 / OTP 29 matches the device runtime.
+        # setup-beam only resolves a pre-release with exact versions and
+        # version-type strict.
         include:
           - elixir: '1.20.0'
             otp: '28'
             experimental: false
+            version-type: loose
           - elixir: '1.20.5'
             otp: '29'
             experimental: false
+            version-type: loose
           - elixir: '1.21.0-rc.0'
-            otp: '29'
+            otp: '29.1.2'
             experimental: true
+            version-type: strict
     steps:
       - uses: actions/checkout@v4
 
@@ -78,6 +83,7 @@ jobs:
         with:
           elixir-version: ${{ matrix.elixir }}
           otp-version: ${{ matrix.otp }}
+          version-type: ${{ matrix.version-type }}
 
       - name: Cache deps + _build
         uses: actions/cache@v4

@@ -146,8 +146,42 @@ defmodule MobNew.LiveViewPatcherTest do
       assert result =~ ~s({:phoenix, "~> 1.8"})
     end
 
+    test "changes only project/0's requirement, not an earlier elixir: key" do
+      mix_exs = """
+      defmodule MyApp.MixProject do
+        use Mix.Project
+
+        @moduledoc \"""
+          elixir: "~> 1.0"
+        \"""
+
+        @tools [elixir: "1.15.0"]
+
+        def project do
+          [app: :my_app, elixir: "~> 1.15", deps: [{:phoenix, "~> 1.8"}]]
+        end
+      end
+      """
+
+      result = LiveViewPatcher.require_elixir(mix_exs)
+
+      assert result ==
+               String.replace(
+                 mix_exs,
+                 ~s(elixir: "~> 1.15"),
+                 ~s(elixir: "~> 1.20")
+               )
+    end
+
     test "leaves a mix.exs without an elixir requirement unchanged" do
       mix_exs = "defmodule MyApp.MixProject do\n  def project, do: [app: :my_app]\nend\n"
+      assert LiveViewPatcher.require_elixir(mix_exs) == mix_exs
+    end
+
+    test "leaves an already-raised requirement byte-for-byte unchanged" do
+      mix_exs =
+        "defmodule MyApp.MixProject do\n  # keep me\n  def project, do: [elixir: \"~> 1.20\"]\nend\n"
+
       assert LiveViewPatcher.require_elixir(mix_exs) == mix_exs
     end
   end

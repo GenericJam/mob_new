@@ -8,6 +8,14 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **A whitespace-only `MOB_BUNDLE_PREFIX` no longer gives a bundle id with an
+  empty prefix.** `MOB_BUNDLE_PREFIX=" " mix mob.new my_app` wrote the bundle
+  id `.my_app`; a blank value now counts as unset and the app gets
+  `com.example.my_app`, as `mob_dev` already did.
+
 ## [0.7.0] - 2026-12-31
 
 A minor release because it requires Elixir 1.20. Generated apps depend on

@@ -117,13 +117,14 @@ defmodule MobNew.ProjectGenerator do
   # universal "must change before shipping" placeholder. Never defaults to
   # "com.mob" — Apple and Google enforce reverse-DNS ownership at App Store
   # / Play Store submission, so apps generated with our namespace would have
-  # to be renamed before reaching either store.
+  # to be renamed before reaching either store. Trimmed before the empty
+  # check, so a whitespace-only value counts as unset rather than giving the
+  # bundle id `.my_app` (MOB-640). Mirrors `MobDev.Config.bundle_prefix/0`.
   @spec bundle_prefix() :: String.t()
   def bundle_prefix do
-    case System.get_env("MOB_BUNDLE_PREFIX") do
-      nil -> "com.example"
+    case "MOB_BUNDLE_PREFIX" |> System.get_env("") |> String.trim() do
       "" -> "com.example"
-      raw -> String.trim(raw)
+      prefix -> prefix
     end
   end
 

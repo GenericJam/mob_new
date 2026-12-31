@@ -1,0 +1,33 @@
+package <%= java_package %>
+
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+
+/**
+ * Copies [source] into a new media library entry. Returns only once the entry
+ * holds the whole file and is published, because an app may delete its own copy
+ * when it hears the save succeeded. Any failure throws, after deleting the
+ * entry: an unpublished one is hidden from the user and keeps its partial file
+ * on what may be a full disk.
+ *
+ * The media library comes in as functions so the JVM unit test can fail each
+ * step.
+ */
+internal fun <Entry : Any> mobSaveToMediaStore(
+    source: InputStream,
+    insert: () -> Entry?,
+    open: (Entry) -> OutputStream?,
+    publish: (Entry) -> Unit,
+    delete: (Entry) -> Unit,
+) {
+    val entry = insert() ?: throw IOException("the media library returned no entry")
+    try {
+        val out = open(entry) ?: throw IOException("the media library returned no output stream")
+        out.use { source.copyTo(it) }
+        publish(entry)
+    } catch (e: Exception) {
+        try { delete(entry) } catch (_: Exception) {}
+        throw e
+    }
+}

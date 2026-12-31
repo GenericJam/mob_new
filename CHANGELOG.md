@@ -112,6 +112,25 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   `:disconnected` (`:detached`, or `:io_error` when the reads notice first)
   comes last; it could come twice before. Two `start_reading/3` calls at once
   start one read loop.
+- **Saving to the Android media library no longer freezes the app.**
+  `Mob.Storage.Android.save_to_media_store/3` copied the file on the thread
+  that called it, the BEAM's only scheduler by default, so nothing else in the
+  app ran until a long video was copied. The copy now runs on a thread of its
+  own, one save at a time, so replies keep the order of the calls; they arrive
+  after the call has returned.
+- **A failed save to the Android media library is reported and cleaned up.**
+  When Android gave no output stream for the new entry, the save was reported
+  as `:saved_to_library` with nothing in it; it is now `:save_failed`. A save
+  that fails halfway (a full disk) deletes its hidden, partial entry.
+
+  Existing apps get both fixes by copying, from a new project,
+  `MobMediaStoreSave.kt` (and its test, `MobMediaStoreSaveTest.kt`) and, in
+  `MobBridge.kt`, `mediaStoreSaves`, `storage_save_to_media_store` and
+  `saveToMediaStore`. A `MobBridge.kt` from before 0.6.36 has no
+  `anyContext()`: write `activityRef?.get()` there instead. Afterwards the app
+  must not write to a file it is saving until the result has arrived, for
+  example by reusing one temporary path for every save: the saved copy could be
+  mixed or cut short. Deleting the file after the call is still fine.
 
 ## [0.6.36] - 2026-12-30
 

@@ -10,6 +10,17 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
 
 ## [Unreleased]
 
+### Added
+- `MobBridge.kt` and `beam_jni.c` carry USB control transfers for
+  `Mob.VendorUsb.control_transfer/5`. Needs the mob release that has it.
+
+### Fixed
+- **USB reads no longer lose data.** A device that paused for 100 ms in the
+  middle of a transfer lost the bytes already received. Reads now stay queued
+  with the kernel, several at a time, which also makes them faster.
+- **USB writes keep their order.** Each ran on a thread of its own, so two
+  quick `Mob.VendorUsb.bulk_write/4` calls could swap places.
+
 ## [0.6.36] - 2026-12-30
 
 ### Changed

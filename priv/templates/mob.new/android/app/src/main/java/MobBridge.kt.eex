@@ -253,9 +253,13 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.hardware.usb.UsbRequest
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
@@ -3799,8 +3803,8 @@ object MobBridge {
     }
     // ── Mob.Peripheral.VendorUsb ─────────────────────────────────────────────
     //
-    // Android USB host. Talks to USB devices over bulk endpoints — surfaced to
-    // Elixir via Mob.Peripheral.VendorUsb. iOS NIF returns :unsupported (iOS has
+    // Android USB host. Talks to USB devices over bulk endpoints and control
+    // transfers, surfaced to Elixir via Mob.VendorUsb. iOS NIF returns :unsupported (iOS has
     // no public USB-host API).
     //
     // State lives in this object (singleton). Sessions are integer handles
@@ -3815,10 +3819,133 @@ object MobBridge {
         val iface: UsbInterface,
         val epIn: UsbEndpoint?,
         val epOut: UsbEndpoint?,
-        val running: AtomicBoolean = AtomicBoolean(true),
-        @Volatile var readThread: Thread? = null,
-        @Volatile var readChunkBytes: Int = 4096
-    )
+        // Writes and control transfers, one at a time in the order called.
+        val outgoing: ExecutorService,
+        @Volatile var reader: UsbReader? = null
+    ) {
+        // After the transfers called before it, on the thread they ran on.
+        fun shutDown(done: () -> Unit) {
+            reader?.running?.set(false)
+            try {
+                outgoing.execute {
+                    // Closing the connection under a queued read would leave the
+                    // kernel writing into freed memory.
+                    reader?.join()
+                    try { connection.releaseInterface(iface) } catch (_: Exception) {}
+                    try { connection.close() } catch (_: Exception) {}
+                    done()
+                }
+                outgoing.shutdown()
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                // Already shutting down.
+            }
+        }
+    }
+
+    // Keeps several reads queued with the kernel, so the device can always send
+    // and no byte is lost to a timeout: a synchronous bulkTransfer that times
+    // out in the middle of a transfer drops what it had received.
+    private class UsbReader(
+        private val pid: Long,
+        private val sessionId: Int,
+        private val connection: UsbDeviceConnection,
+        private val endpoint: UsbEndpoint,
+        chunkBytes: Int,
+        private val previous: UsbReader?
+    ) : Thread("MobUsbRead-$sessionId") {
+        val running = AtomicBoolean(true)
+
+        private val size = endpoint.maxPacketSize.let { packet ->
+            (chunkBytes.coerceIn(1, MAX_READ_BYTES) + packet - 1) / packet * packet
+        }
+        private val bytes = ByteArray(size)
+        private var queued = 0
+
+        init { isDaemon = true }
+
+        override fun run() {
+            // requestWait() hands out any finished read of the connection, so
+            // two readers must not overlap.
+            previous?.join()
+            val requests = List(QUEUED_READS) { UsbRequest() }
+            try {
+                requests.all {
+                    it.clientData = ByteBuffer.allocateDirect(size)
+                    it.initialize(connection, endpoint) && queue(it)
+                }
+                if (!read()) {
+                    if (running.get()) {
+                        nativeDeliverVendorUsbEvent(pid, sessionId, "disconnected", "io_error")
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("MobBridge", "USB reader $sessionId failed: ${e.message}", e)
+                if (running.get()) {
+                    nativeDeliverVendorUsbEvent(pid, sessionId, "disconnected", "io_error")
+                }
+            } finally {
+                running.set(false)
+                drain(requests)
+            }
+        }
+
+        // false when the device is gone or keeps failing
+        private fun read(): Boolean {
+            var empty = 0
+            while (running.get()) {
+                // Runs on with fewer reads when the kernel is short of memory.
+                if (queued == 0) return false
+                val request = try {
+                    connection.requestWait(100)
+                } catch (_: TimeoutException) {
+                    continue
+                } ?: return false
+                queued -= 1
+                // A failed read also finishes, with nothing in it.
+                empty = if (deliver(request) > 0) 0 else empty + 1
+                if (empty > MAX_EMPTY_READS) return false
+                queue(request)
+            }
+            return true
+        }
+
+        private fun queue(request: UsbRequest): Boolean {
+            val buffer = request.clientData as ByteBuffer
+            buffer.clear()
+            return request.queue(buffer).also { if (it) queued += 1 }
+        }
+
+        private fun deliver(request: UsbRequest): Int {
+            val buffer = request.clientData as ByteBuffer
+            val count = buffer.position()
+            if (count > 0) {
+                buffer.rewind()
+                buffer.get(bytes, 0, count)
+                nativeDeliverVendorUsbData(pid, sessionId, bytes, count)
+            }
+            return count
+        }
+
+        // The kernel owns a queued buffer until its read has been handed back.
+        private fun drain(requests: List<UsbRequest>) {
+            requests.forEach { try { it.cancel() } catch (_: Exception) {} }
+            while (queued > 0) {
+                val request = try { connection.requestWait(500) } catch (_: Exception) { null }
+                    ?: return
+                queued -= 1
+                deliver(request)
+            }
+            requests.forEach { it.close() }
+        }
+
+        private companion object {
+            const val QUEUED_READS = 16
+            // The kernel needs one unbroken piece of memory per read, which
+            // phones often don't have in larger sizes.
+            const val MAX_READ_BYTES = 16 * 1024
+            const val MAX_EMPTY_READS = 100
+        }
+    }
 
     private val usbSessions = ConcurrentHashMap<Int, UsbSession>()
     private val usbNextSession = AtomicInteger(1)
@@ -3941,7 +4068,10 @@ object MobBridge {
             }
 
             val sessionId = usbNextSession.getAndIncrement()
-            val session = UsbSession(pid, dev, conn, iface, epIn, epOut)
+            val outgoing = Executors.newSingleThreadExecutor {
+                Thread(it, "MobUsbWrite-$sessionId").apply { isDaemon = true }
+            }
+            val session = UsbSession(pid, dev, conn, iface, epIn, epOut, outgoing)
             usbSessions[sessionId] = session
             nativeDeliverVendorUsbOpened(pid, sessionId, usbDeviceJson(dev).toString())
         } catch (e: Exception) {
@@ -3960,24 +4090,54 @@ object MobBridge {
                 nativeDeliverVendorUsbEvent(pid, sessionId, "error", "no_out_endpoint"); return
             }
 
-            // Run write off the caller thread — bulkTransfer can block for up to
-            // timeoutMs and we don't want to block whatever Kotlin queue the NIF
-            // call landed on. The NIF is already marked DIRTY_JOB_IO_BOUND.
-            Thread {
+            // Off the caller's thread: bulkTransfer can block for up to timeoutMs.
+            s.outgoing.execute {
                 val written = try {
                     s.connection.bulkTransfer(ep, bytes, bytes.size, timeoutMs)
                 } catch (e: Exception) {
-                    nativeDeliverVendorUsbEvent(pid, sessionId, "error", "write_failed"); return@Thread
+                    nativeDeliverVendorUsbEvent(pid, sessionId, "error", "write_failed")
+                    return@execute
                 }
                 if (written < 0) {
                     nativeDeliverVendorUsbEvent(pid, sessionId, "error", "write_timeout")
                 } else {
                     nativeDeliverVendorUsbWriteComplete(pid, sessionId, written)
                 }
-            }.apply { name = "MobUsbWrite-$sessionId" }.start()
+            }
         } catch (e: Exception) {
             android.util.Log.w("MobBridge", "vendor_usb_bulk_write failed: ${e.message}", e)
-            nativeDeliverVendorUsbEvent(pid, -1, "error", "exception")
+            nativeDeliverVendorUsbEvent(pid, sessionId, "error", "exception")
+        }
+    }
+
+    @JvmStatic
+    fun vendor_usb_control_transfer(
+        pid: Long, sessionId: Int, requestType: Int, request: Int, value: Int, index: Int,
+        data: ByteArray, length: Int, timeoutMs: Int
+    ) {
+        try {
+            val s = usbSessions[sessionId] ?: run {
+                nativeDeliverVendorUsbEvent(pid, sessionId, "error", "no_session"); return
+            }
+            val receives = requestType and UsbConstants.USB_DIR_IN != 0
+            val buffer = if (receives) ByteArray(length.coerceIn(0, 0xFFFF)) else data
+            s.outgoing.execute {
+                val count = try {
+                    s.connection.controlTransfer(
+                        requestType, request, value, index, buffer, buffer.size, timeoutMs)
+                } catch (e: Exception) {
+                    -1
+                }
+                if (count < 0) {
+                    nativeDeliverVendorUsbEvent(pid, sessionId, "error", "control_failed")
+                } else {
+                    nativeDeliverVendorUsbControlComplete(
+                        pid, sessionId, buffer, if (receives) count else 0)
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("MobBridge", "vendor_usb_control_transfer failed: ${e.message}", e)
+            nativeDeliverVendorUsbEvent(pid, sessionId, "error", "exception")
         }
     }
 
@@ -3990,31 +4150,11 @@ object MobBridge {
             val ep = s.epIn ?: run {
                 nativeDeliverVendorUsbEvent(pid, sessionId, "error", "no_in_endpoint"); return
             }
-            if (s.readThread != null) return  // idempotent
+            val previous = s.reader
+            if (previous != null && previous.running.get()) return  // idempotent
 
-            s.readChunkBytes = chunkBytes.coerceAtLeast(64)
-            s.running.set(true)
-
-            s.readThread = Thread {
-                val maxPacket = ep.maxPacketSize
-                val buf = ByteArray(maxOf(s.readChunkBytes, maxPacket))
-                while (s.running.get()) {
-                    val n = try {
-                        s.connection.bulkTransfer(ep, buf, buf.size, 100)
-                    } catch (e: Exception) {
-                        if (s.running.get()) {
-                            nativeDeliverVendorUsbEvent(pid, sessionId, "disconnected", "io_error")
-                        }
-                        break
-                    }
-                    if (n > 0) {
-                        val out = if (n == buf.size) buf else buf.copyOf(n)
-                        nativeDeliverVendorUsbData(pid, sessionId, out, n)
-                    }
-                    // n < 0 is a 100ms timeout — normal, just loop.
-                }
-            }.apply { name = "MobUsbRead-$sessionId"; isDaemon = true }
-            s.readThread?.start()
+            s.reader = UsbReader(pid, sessionId, s.connection, ep, chunkBytes, previous)
+                .apply { start() }
         } catch (e: Exception) {
             android.util.Log.w("MobBridge", "vendor_usb_start_reading failed: ${e.message}", e)
             nativeDeliverVendorUsbEvent(pid, -1, "error", "exception")
@@ -4024,10 +4164,7 @@ object MobBridge {
     @JvmStatic
     fun vendor_usb_stop_reading(sessionId: Int) {
         try {
-            val s = usbSessions[sessionId] ?: return
-            s.running.set(false)
-            s.readThread?.interrupt()
-            s.readThread = null
+            usbSessions[sessionId]?.reader?.running?.set(false)
         } catch (e: Exception) {
             android.util.Log.w("MobBridge", "vendor_usb_stop_reading failed: ${e.message}", e)
         }
@@ -4037,12 +4174,7 @@ object MobBridge {
     fun vendor_usb_close(sessionId: Int) {
         try {
             val s = usbSessions.remove(sessionId) ?: return
-            val pid = s.pid
-            s.running.set(false)
-            try { s.readThread?.interrupt() } catch (_: Exception) {}
-            try { s.connection.releaseInterface(s.iface) } catch (_: Exception) {}
-            try { s.connection.close() } catch (_: Exception) {}
-            nativeDeliverVendorUsbEvent(pid, sessionId, "closed", "ok")
+            s.shutDown { nativeDeliverVendorUsbEvent(s.pid, sessionId, "closed", "ok") }
         } catch (e: Exception) {
             android.util.Log.w("MobBridge", "vendor_usb_close failed: ${e.message}", e)
         }
@@ -4086,14 +4218,11 @@ object MobBridge {
                         @Suppress("DEPRECATION") intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
                     val ref = dev?.deviceName ?: return
                     // Tear down any sessions on the now-departed device. Iterate
-                    // a snapshot so close() can mutate the underlying map.
+                    // a snapshot, as this removes from the underlying map.
                     for ((sessionId, s) in usbSessions.toMap()) {
                         if (s.device.deviceName == ref) {
-                            s.running.set(false)
-                            try { s.readThread?.interrupt() } catch (_: Exception) {}
-                            try { s.connection.releaseInterface(s.iface) } catch (_: Exception) {}
-                            try { s.connection.close() } catch (_: Exception) {}
                             usbSessions.remove(sessionId)
+                            s.shutDown {}
                             nativeDeliverVendorUsbEvent(s.pid, sessionId, "disconnected", "detached")
                         }
                     }
@@ -4127,6 +4256,8 @@ object MobBridge {
         pid: Long, sessionId: Int, bytes: ByteArray, len: Int)
     @JvmStatic external fun nativeDeliverVendorUsbWriteComplete(
         pid: Long, sessionId: Int, bytesWritten: Int)
+    @JvmStatic external fun nativeDeliverVendorUsbControlComplete(
+        pid: Long, sessionId: Int, bytes: ByteArray, len: Int)
     @JvmStatic external fun nativeDeliverVendorUsbEvent(
         pid: Long, sessionId: Int, tag: String, reason: String)
 

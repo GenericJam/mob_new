@@ -1369,10 +1369,12 @@ defmodule MobNew.ProjectGenerator do
 
       {mob_dep, mob_dev_dep, mob_mishka_dep, mob_dir}
     else
-      # Floor at 0.9.51, not "~> 0.9". Generated code depends on a specific
+      # Floor at 0.10.0, not "~> 0.10". Generated code depends on a specific
       # mob, and each dependency fails late and confusingly under a looser
       # constraint:
       #
+      #   * The generated mix.exs requires Elixir 1.20, as mob 0.10 does, and
+      #     MobImageColor.kt resolves `tint` theme tokens that mob 0.10 sends.
       #   * beam_jni.c's `nativeDeliverVendorUsbControlComplete` calls
       #     `mob_deliver_vendor_usb_control_complete`, new in 0.9.51 with
       #     `Mob.VendorUsb.control_transfer/5`, and MobUsbSession's
@@ -1468,8 +1470,9 @@ defmodule MobNew.ProjectGenerator do
       #     mob_send_dismiss (0.7.31, MOB-104); intrinsic Sheet detents and
       #     Box accessibility props are validated and encoded from 0.7.32.
       #
-      # `~>` still allows the whole 0.9.x line above the floor.
-      mob_dep = ~s({:mob,     "~> 0.9.51"})
+      # `~>` still allows the whole 0.10.x line above the floor.
+      mob_dep = ~s({:mob,     "~> 0.10.0"})
+      # mob_dev 0.8 requires Elixir 1.20 and mob 0.10.
       # mob_dev 0.7.47 generates io.mob.plugin.MobRuntime, which MainActivity
       # starts the runtime through (MOB-638); with an older one the Android
       # build fails on an unresolved reference.
@@ -1501,7 +1504,7 @@ defmodule MobNew.ProjectGenerator do
       # mob 0.9.8 also accepts only the private per-app distribution cookie
       # that mob_dev 0.7.7 hands over (MOB-49), and 0.7.4 is where mob_dev
       # builds config/*.exs into `mob_app_config`, which mob loads on device.
-      mob_dev_dep = ~s({:mob_dev, "~> 0.7.47", only: :dev, runtime: false})
+      mob_dev_dep = ~s({:mob_dev, "~> 0.8.0", only: :dev, runtime: false})
       # 0.1.3 is the first release signed with a v2 envelope (0.1.2's v1
       # signature is refused by current mob_dev); mob.exs activates the
       # plugin, and the trust gate refuses an unsigned or v1-signed one.

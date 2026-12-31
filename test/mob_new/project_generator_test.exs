@@ -381,15 +381,17 @@ defmodule MobNew.ProjectGeneratorTest do
       # 0.9.46 adds Mob.Hinge, which the generated DuoScreen subscribes to;
       # 0.9.47 exports mob_notify_window_layout / mob_notify_hinge_angle, which
       # beam_jni.c calls (MOB-635); 0.9.48 mob_active_division (MOB-636);
+      # 0.10.0 requires Elixir 1.20, as the generated mix.exs does;
       # 0.9.51 exports mob_deliver_vendor_usb_control_complete, which beam_jni.c
       # calls, and runs stop_reading on a dirty scheduler for MobUsbSession;
       # 0.9.49 the JNI entry points of io.mob.plugin.MobRuntime, which
       # MainActivity starts through (MOB-638).
-      assert content =~ ~s({:mob,     "~> 0.9.51"})
-      # mob_dev 0.7.47 generates io.mob.plugin.MobRuntime (MOB-638); 0.7.44
+      assert content =~ ~s({:mob,     "~> 0.10.0"})
+      # mob_dev 0.8.0 requires Elixir 1.20 and mob 0.10;
+      # 0.7.47 generates io.mob.plugin.MobRuntime (MOB-638); 0.7.44
       # passes the iOS SDK defines the build files apply (MOB-201); 0.7.41
       # fixes `mix mob.install` on Windows (mob #306).
-      assert content =~ ~s({:mob_dev, "~> 0.7.47", only: :dev, runtime: false})
+      assert content =~ ~s({:mob_dev, "~> 0.8.0", only: :dev, runtime: false})
       assert content =~ ~s({:mob_mishka, "~> 0.2"})
     end
 

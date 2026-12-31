@@ -13,7 +13,7 @@ defmodule MobNew.MixProject do
   def project do
     [
       app: :mob_new,
-      version: "0.6.37",
+      version: "0.7.0",
       elixir: "~> 1.20",
       deps: deps(),
       aliases: aliases(),

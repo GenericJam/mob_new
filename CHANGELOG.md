@@ -15,6 +15,11 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   empty prefix.** `MOB_BUNDLE_PREFIX=" " mix mob.new my_app` wrote the bundle
   id `.my_app`; a blank value now counts as unset and the app gets
   `com.example.my_app`, as `mob_dev` already did.
+- **Android honours `disabled` on `<Button>`.** A disabled button is drawn at
+  38% opacity, as on iOS, TalkBack announces it as disabled, and its `on_tap`
+  doesn't fire; before, the prop was ignored. Existing apps copy, from a new
+  project's `MobBridge.kt`, the `MobButton` function over their own and the
+  `import androidx.compose.ui.draw.alpha` line.
 
 ## [0.7.0] - 2026-12-31
 

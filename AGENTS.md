@@ -150,7 +150,9 @@ run in a generated app with `mix test --only android_jvm` (excluded from a plain
 `mix test`; CI's `android_jvm` job runs it). It needs a JDK 17+, `ANDROID_HOME`
 with the compileSdk platform and AGP's build-tools, and a mob_dev checkout
 (`MOB_DEV_DIR`, default `../mob_dev`) for the `io.mob.plugin` sources the app
-compiles against; no NDK, no OTP runtime. It fails if any template test class
+compiles against; no NDK, no OTP runtime. Tests that need Compose UI under
+Robolectric go in `test/android_jvm/`: the lane copies them into the app, so
+the template doesn't carry Robolectric. It fails if any template test class
 produced no results, so a new `*Test.kt.eex` is picked up with no change here.
 See `decisions/2026-12-30-android-jvm-unit-test-lane.md`.
 

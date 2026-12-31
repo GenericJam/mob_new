@@ -26,6 +26,8 @@ defmodule MobNew.Templates.AndroidThrottleConfigTest do
     # for `throttle: 100, delta: 8` silently ran at the compiled-in default.
     assert has?(src, ~s|ApplyThrottleConfig(node.props, scrollH, "scroll_config")|)
     assert has?(src, ~s|ApplyThrottleConfig(node.props, dragHandle, "drag_config")|)
+    assert has?(src, ~s|ApplyThrottleConfig(props, pinch, "pinch_config")|)
+    assert has?(src, ~s|ApplyThrottleConfig(props, rotate, "rotate_config")|)
   end
 
   test "config is re-sent on every composition, not once", %{bridge: src} do

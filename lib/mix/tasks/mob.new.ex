@@ -126,6 +126,7 @@ defmodule Mix.Tasks.Mob.New do
               java/com/example/APP_NAME/MobNode.kt
               java/com/example/APP_NAME/MobPermissionQueue.kt
               java/com/example/APP_NAME/MobTextSync.kt
+              java/com/example/APP_NAME/MobTwoFingerGesture.kt
           gradle.properties
         ios/
           beam_main.m
@@ -401,6 +402,7 @@ defmodule Mix.Tasks.Mob.New do
           "#{java_dir}/MobNode.kt",
           "#{java_dir}/MobPermissionQueue.kt",
           "#{java_dir}/MobTextSync.kt",
+          "#{java_dir}/MobTwoFingerGesture.kt",
           "android/gradle.properties"
         ]
 

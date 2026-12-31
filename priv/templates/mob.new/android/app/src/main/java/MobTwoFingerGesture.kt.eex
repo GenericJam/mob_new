@@ -1,0 +1,204 @@
+package <%= java_package %>
+
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+
+/** Where one of the two streams goes. Not a function type, which would box each value. */
+internal fun interface MobGestureEmit {
+    fun emit(value: Double, velocity: Double, phase: String)
+}
+
+/**
+ * `on_pinch` and `on_rotate`: scale and angle from two fingers, as the began /
+ * dragging / ended streams iOS's MagnificationGesture and RotationGesture give
+ * (ios/MobInputEvents.swift in mob). A null sender is a prop the node doesn't
+ * declare.
+ *
+ * Scale is the fingers' distance relative to the start of the gesture (1.0),
+ * the angle is how far they have turned since then in degrees, clockwise
+ * positive and not wrapped at 180. Neither depends on the display's density,
+ * so positions come in as raw pixels. The throttle is not here: mob applies it
+ * natively, per handle, in mob_send_pinch / mob_send_rotate.
+ */
+internal class MobTwoFingerGesture(pinch: MobGestureEmit?, rotate: MobGestureEmit?) {
+    // SwiftUI's defaults for the same two gestures (minimumScaleDelta 0.01,
+    // minimumAngleDelta 1 degree), which mob's iOS side leaves in place.
+    private val scale = pinch?.let { MobGestureStream(rest = 1.0, slop = 0.01, it) }
+    private val turn = rotate?.let { MobGestureStream(rest = 0.0, slop = 1.0, it) }
+
+    /** The tracked fingers' pointer ids, or [NO_FINGER]. */
+    var first = NO_FINGER
+        private set
+    var second = NO_FINGER
+        private set
+
+    private var startSpan = 1.0
+    private var lastAngle = 0.0
+    private var degrees = 0.0
+
+    /**
+     * Fingers [a] and [b] are down, [dx], [dy] apart (from a to b, y down). A
+     * pair other than the tracked one ends the gesture and starts another, so
+     * swapping a finger never makes the scale jump.
+     */
+    fun update(a: Long, b: Long, dx: Float, dy: Float, timeMs: Long) {
+        val span = hypot(dx, dy).toDouble()
+        val angle = Math.toDegrees(atan2(dy, dx).toDouble())
+        if (a != first || b != second) {
+            end()
+            first = a
+            second = b
+            // Two pointers on one pixel would make every scale infinite.
+            startSpan = span.coerceAtLeast(1.0)
+            lastAngle = angle
+            degrees = 0.0
+            return
+        }
+        var delta = angle - lastAngle
+        if (delta > 180.0) delta -= 360.0 else if (delta < -180.0) delta += 360.0
+        degrees += delta
+        lastAngle = angle
+        scale?.sample(span / startSpan, timeMs)
+        turn?.sample(degrees, timeMs)
+    }
+
+    /** A tracked finger lifted, or the gesture was cancelled. Safe to repeat. */
+    fun end() {
+        first = NO_FINGER
+        second = NO_FINGER
+        scale?.end()
+        turn?.end()
+    }
+
+    companion object {
+        const val NO_FINGER = Long.MIN_VALUE
+    }
+}
+
+/**
+ * One value over a gesture. Nothing is sent until it has moved [slop] from
+ * [rest]; velocity is per second between the last two samples, 0 at began and
+ * the last one again at ended, as on iOS.
+ */
+private class MobGestureStream(
+    private val rest: Double,
+    private val slop: Double,
+    private val out: MobGestureEmit,
+) {
+    private var active = false
+    private var value = rest
+    private var velocity = 0.0
+    private var timeMs = 0L
+
+    fun sample(next: Double, now: Long) {
+        val phase = if (active) "dragging" else "began"
+        if (active) {
+            if (next == value) return
+            val elapsed = now - timeMs
+            velocity = if (elapsed > 0) (next - value) * 1000.0 / elapsed else 0.0
+        } else {
+            if (abs(next - rest) < slop) return
+            active = true
+            velocity = 0.0
+        }
+        value = next
+        timeMs = now
+        out.emit(next, velocity, phase)
+    }
+
+    fun end() {
+        if (!active) return
+        active = false
+        out.emit(value, velocity, "ended")
+    }
+}
+
+/**
+ * True from two fingers being down until every finger is up. Outlives the
+ * detector, which restarts when the screen changes under the fingers.
+ */
+internal class MobFingerHold {
+    var active = false
+}
+
+/**
+ * Feeds [gesture] from the node's pointers for as long as the node declares
+ * on_pinch or on_rotate.
+ *
+ * One finger is never consumed, so it still taps, or scrolls a parent. Once
+ * two are down, every pressed finger's change is consumed on the Initial pass,
+ * before the node's children, the node itself and its ancestors decide
+ * anything on the Main pass, so no scroll, swipe, tap or long press comes out
+ * of a pinch and a drag under way stops. That goes on until the last finger
+ * is up ([hold]), though the gesture ends at the first lift: a parent scroll
+ * picks up the first change nobody consumed and would jump by everything the
+ * finger has moved since its down. Lifts are left alone, because on_touch
+ * reads a consumed lift as a cancel.
+ *
+ * Out of reach: a list still flinging when the first finger lands takes the
+ * drag at once, consumes on the Initial pass ahead of this node, and keeps
+ * scrolling under the pinch.
+ *
+ * A gesture starts when a finger lands, never from fingers that were already
+ * down when the detector started: those belonged to the screen before.
+ */
+internal suspend fun PointerInputScope.detectMobTwoFingers(
+    gesture: MobTwoFingerGesture,
+    hold: MobFingerHold,
+) {
+    try {
+        awaitPointerEventScope {
+            while (true) {
+                val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+                var down = 0
+                var landed = false
+                for (i in changes.indices) {
+                    if (!changes[i].pressed) continue
+                    down++
+                    if (!changes[i].previousPressed) landed = true
+                }
+
+                var a = pressedFinger(changes, gesture.first)
+                var b = pressedFinger(changes, gesture.second)
+                if (a == null || b == null) {
+                    // One of three lifted: the two left are a new pair.
+                    val mayStart = landed || gesture.first != MobTwoFingerGesture.NO_FINGER
+                    gesture.end()
+                    a = null
+                    b = null
+                    if (mayStart && down >= 2) {
+                        for (i in changes.indices) {
+                            val change = changes[i]
+                            if (!change.pressed) continue
+                            if (a == null) a = change else if (b == null) b = change
+                        }
+                    }
+                }
+                if (a != null && b != null) {
+                    gesture.update(
+                        a.id.value, b.id.value,
+                        b.position.x - a.position.x, b.position.y - a.position.y,
+                        a.uptimeMillis,
+                    )
+                }
+
+                if (down >= 2) hold.active = true else if (down == 0) hold.active = false
+                if (hold.active) for (i in changes.indices) if (changes[i].pressed) changes[i].consume()
+            }
+        }
+    } finally {
+        // The node lost a prop, left the tree or changed screen mid-gesture.
+        // This ended arrives only while the handle it goes to still resolves:
+        // not after a navigation, and not once a render has dropped the prop.
+        gesture.end()
+    }
+}
+
+private fun pressedFinger(changes: List<PointerInputChange>, id: Long): PointerInputChange? {
+    for (i in changes.indices) if (changes[i].id.value == id && changes[i].pressed) return changes[i]
+    return null
+}

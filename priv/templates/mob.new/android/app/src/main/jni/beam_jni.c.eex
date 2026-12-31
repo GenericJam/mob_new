@@ -230,6 +230,26 @@ Java_<%= jni_package %>_MobBridge_nativeSendDrag(JNIEnv* env, jclass cls, jint h
     (*env)->ReleaseStringUTFChars(env, phase, ph);
 }
 
+// on_pinch / on_rotate. Throttled in mob_send_pinch / mob_send_rotate, like
+// scroll above.
+JNIEXPORT void JNICALL
+Java_<%= jni_package %>_MobBridge_nativeSendPinch(JNIEnv* env, jclass cls, jint handle,
+                                                  jdouble scale, jdouble velocity, jstring phase) {
+    const char* ph = (*env)->GetStringUTFChars(env, phase, NULL);
+    if (ph == NULL) return;
+    mob_send_pinch((int)handle, (double)scale, (double)velocity, ph);
+    (*env)->ReleaseStringUTFChars(env, phase, ph);
+}
+
+JNIEXPORT void JNICALL
+Java_<%= jni_package %>_MobBridge_nativeSendRotate(JNIEnv* env, jclass cls, jint handle,
+                                                   jdouble degrees, jdouble velocity, jstring phase) {
+    const char* ph = (*env)->GetStringUTFChars(env, phase, NULL);
+    if (ph == NULL) return;
+    mob_send_rotate((int)handle, (double)degrees, (double)velocity, ph);
+    (*env)->ReleaseStringUTFChars(env, phase, ph);
+}
+
 // Called from MobBridge.nativeSendDismiss(handle) when a sheet is dismissed.
 // Distinct from nativeSendTap because Mob.UI.sheet/2's :on_dismiss is
 // documented as {:dismiss, tag} and iOS delivers exactly that — routing it

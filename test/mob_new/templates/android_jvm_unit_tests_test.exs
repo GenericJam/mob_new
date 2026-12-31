@@ -29,6 +29,11 @@ defmodule MobNew.Templates.AndroidJvmUnitTestsTest do
                     "priv/templates/mob.new/android/app/src/test/java"
                   )
 
+  # Tests that need Compose UI on the JVM (Robolectric). They live here, not in
+  # the template, so a generated app doesn't carry Robolectric for them; the
+  # init script adds it to this project only.
+  @compose_tests Path.expand("../../android_jvm", __DIR__)
+
   # AGP looks for the pinned NDK while configuring any project that declares
   # externalNativeBuild, even when no task that needs it runs; none of the
   # unit-test tasks does. finalizeDsl is AGP's hook for changing the DSL
@@ -39,7 +44,13 @@ defmodule MobNew.Templates.AndroidJvmUnitTestsTest do
       plugins.withId('com.android.application') {
           androidComponents.finalizeDsl { android ->
               android.externalNativeBuild.cmake.path = null
+              android.testOptions.unitTests.includeAndroidResources = true
           }
+          dependencies.add('testImplementation', 'org.robolectric:robolectric:4.16')
+          // Its version comes from the template's Compose BOM.
+          dependencies.add('testImplementation', 'androidx.compose.ui:ui-test-junit4')
+          // The project is deleted afterwards, its reports included.
+          tasks.withType(Test).configureEach { testLogging.exceptionFormat = 'full' }
       }
   }
   """
@@ -70,6 +81,7 @@ defmodule MobNew.Templates.AndroidJvmUnitTestsTest do
     end
 
     write_plugin_glue!(android)
+    copy_compose_tests!(android, package)
     init_script = Path.join(tmp, "skip_native_build.gradle")
     File.write!(init_script, @skip_native_build)
 
@@ -112,7 +124,8 @@ defmodule MobNew.Templates.AndroidJvmUnitTestsTest do
 
   defp template_test_classes do
     classes =
-      for file <- File.ls!(@template_tests),
+      for dir <- [@template_tests, @compose_tests],
+          file <- File.ls!(dir),
           String.ends_with?(file, "Test.kt.eex"),
           do: String.replace_suffix(file, ".kt.eex", "")
 
@@ -127,6 +140,15 @@ defmodule MobNew.Templates.AndroidJvmUnitTestsTest do
       [_, n] = Regex.run(~r/\b#{attr}="(\d+)"/, suite)
       {attr, String.to_integer(n)}
     end)
+  end
+
+  defp copy_compose_tests!(android, package) do
+    dir = Path.join([android, "app/src/test/java", String.replace(package, ".", "/")])
+
+    for file <- File.ls!(@compose_tests) do
+      source = EEx.eval_file(Path.join(@compose_tests, file), java_package: package)
+      File.write!(Path.join(dir, String.replace_suffix(file, ".eex", "")), source)
+    end
   end
 
   defp write_plugin_glue!(android) do

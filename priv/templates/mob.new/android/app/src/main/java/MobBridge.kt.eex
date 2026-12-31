@@ -2121,6 +2121,17 @@ object MobBridge {
     external fun nativeSendDrag(handle: Int, x: Double, y: Double, dx: Double, dy: Double,
                                 phase: String)
 
+    /**
+     * `on_pinch` / `on_rotate`, throttled natively like [nativeSendScroll].
+     * [scale] is relative to the start of the gesture, [degrees] clockwise
+     * since it; velocities are per second. See MobTwoFingerGesture.
+     */
+    @JvmStatic
+    external fun nativeSendPinch(handle: Int, scale: Double, velocity: Double, phase: String)
+
+    @JvmStatic
+    external fun nativeSendRotate(handle: Int, degrees: Double, velocity: Double, phase: String)
+
     /** Called from Compose onChange — routes change value back to BEAM via C. */
     @JvmStatic
     external fun nativeSendChangeStr(handle: Int, value: String)
@@ -4349,6 +4360,52 @@ private fun mobTouchConfig(props: Map<String, Any?>): MobTouchConfig {
     )
 }
 
+/** on_pinch / on_rotate handles for one node, re-read each composition. */
+private data class MobTwoFingerHandles(val pinch: Int?, val rotate: Int?)
+
+/**
+ * The two-finger detector's pointerInput key: which of the props are declared,
+ * and the screen, so a change of either restarts it. Its own type for
+ * MobTouchKey's reason.
+ */
+private data class MobTwoFingerKey(val pinch: Boolean, val rotate: Boolean, val slotEpoch: Int)
+
+/**
+ * The on_pinch / on_rotate detector. Called only for a node that declares one,
+ * so every other node composes and attaches nothing for it.
+ */
+@Composable
+private fun mobTwoFingerModifier(props: Map<String, Any?>, pinch: Int?, rotate: Int?): Modifier {
+    ApplyThrottleConfig(props, pinch, "pinch_config")
+    ApplyThrottleConfig(props, rotate, "rotate_config")
+    val slotEpoch = MobBridge.LocalSlotEpoch.current
+    // Read live: the gesture's own events re-render the screen, and every
+    // render re-registers the handles. Per screen, because navigation keeps the
+    // composition: a pinch that closes a screen must not go on in a node of the
+    // next one that landed in the same slot. The old screen's detector keeps
+    // the old handles, which mob refuses once the next screen's are committed,
+    // so a gesture cut off by a navigation has no `ended`.
+    val live by key(slotEpoch) { rememberUpdatedState(MobTwoFingerHandles(pinch, rotate)) }
+    // Not per screen: the fingers are still down after the navigation.
+    val hold = remember { MobFingerHold() }
+    val gestureKey = MobTwoFingerKey(pinch != null, rotate != null, slotEpoch)
+    return Modifier.pointerInput(gestureKey) {
+        val onPinch = MobGestureEmit { scale, velocity, phase ->
+            live.pinch?.let { MobBridge.nativeSendPinch(it, scale, velocity, phase) }
+        }
+        val onRotate = MobGestureEmit { degrees, velocity, phase ->
+            live.rotate?.let { MobBridge.nativeSendRotate(it, degrees, velocity, phase) }
+        }
+        detectMobTwoFingers(
+            MobTwoFingerGesture(
+                onPinch.takeIf { gestureKey.pinch },
+                onRotate.takeIf { gestureKey.rotate },
+            ),
+            hold,
+        )
+    }
+}
+
 /** A pointer down on an on_touch node: its native token and last position in dp. */
 private class MobTouchPointer(val token: Int, var x: Double, var y: Double)
 
@@ -4951,7 +5008,16 @@ private fun RenderNodeInner(node: MobNode, modifier: Modifier, screenRoot: Boole
             }
         }
 
-    val base = pressModifier.then(nodeModifier(node.props))
+    // ── Pinch / rotate ──────────────────────────────────────────────────────
+    // On every node type, as on iOS. One finger is left to everything above
+    // and to the ancestors; two belong to the gesture (detectMobTwoFingers).
+    val pinchHandle = intProp(node.props, "on_pinch")
+    val rotateHandle = intProp(node.props, "on_rotate")
+    val twoFingerModifier =
+        if (pinchHandle == null && rotateHandle == null) pressModifier
+        else pressModifier.then(mobTwoFingerModifier(node.props, pinchHandle, rotateHandle))
+
+    val base = twoFingerModifier.then(nodeModifier(node.props))
     // Track on-screen frame + set a testTag for any node carrying an :id, so the
     // agent can read positions (Mob.Test.element_frames) without a screenshot.
     val trackId = node.props["id"] as? String

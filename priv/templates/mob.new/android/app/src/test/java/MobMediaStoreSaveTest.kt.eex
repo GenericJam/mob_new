@@ -17,7 +17,7 @@ class MobMediaStoreSaveTest {
     private fun save(
         entry: String? = "entry",
         out: OutputStream? = written,
-        publish: () -> Unit = {},
+        publish: () -> Int = { 1 },
         delete: () -> Unit = {},
     ) = mobSaveToMediaStore(
         source = file.inputStream(),
@@ -33,7 +33,7 @@ class MobMediaStoreSaveTest {
 
     @Test
     fun aSavedFileIsCopiedWholeThenPublishedAndKept() {
-        save(publish = { assertEquals(file.size, written.size()) })
+        save(publish = { assertEquals(file.size, written.size()); 1 })
         assertArrayEquals(file, written.toByteArray())
         assertEquals(listOf("publish entry"), calls)
     }
@@ -53,6 +53,12 @@ class MobMediaStoreSaveTest {
     @Test
     fun aFailedPublishDeletesTheEntry() {
         assertThrows(IllegalStateException::class.java) { save(publish = { error("refused") }) }
+        assertEquals(listOf("publish entry", "delete entry"), calls)
+    }
+
+    @Test
+    fun anEntryThatWasNotPublishedIsAFailureAndDeleted() {
+        assertThrows(IOException::class.java) { save(publish = { 0 }) }
         assertEquals(listOf("publish entry", "delete entry"), calls)
     }
 

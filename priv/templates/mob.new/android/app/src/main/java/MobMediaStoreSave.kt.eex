@@ -12,20 +12,21 @@ import java.io.OutputStream
  * on what may be a full disk.
  *
  * The media library comes in as functions so the JVM unit test can fail each
- * step.
+ * step. [publish] returns how many entries it changed: 0 means this one is gone
+ * or still pending.
  */
 internal fun <Entry : Any> mobSaveToMediaStore(
     source: InputStream,
     insert: () -> Entry?,
     open: (Entry) -> OutputStream?,
-    publish: (Entry) -> Unit,
+    publish: (Entry) -> Int,
     delete: (Entry) -> Unit,
 ) {
     val entry = insert() ?: throw IOException("the media library returned no entry")
     try {
         val out = open(entry) ?: throw IOException("the media library returned no output stream")
         out.use { source.copyTo(it) }
-        publish(entry)
+        if (publish(entry) < 1) throw IOException("the media library did not publish the entry")
     } catch (e: Exception) {
         try { delete(entry) } catch (_: Exception) {}
         throw e

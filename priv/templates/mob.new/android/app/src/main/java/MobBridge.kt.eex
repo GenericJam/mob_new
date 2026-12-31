@@ -2765,6 +2765,11 @@ object MobBridge {
             nativeDeliverAtom3(pid, "storage", "error", "no_context")
             return
         }
+        // Android 9's media library has neither this volume nor pending entries.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            nativeDeliverAtom3(pid, "storage", "error", "save_failed")
+            return
+        }
         val file = java.io.File(path)
         val ext  = file.extension.lowercase()
         val mimeType = when {

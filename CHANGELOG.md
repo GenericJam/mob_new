@@ -16,6 +16,21 @@ Full module documentation: [hexdocs.pm/mob_new](https://hexdocs.pm/mob_new).
   An existing app copies `MobBridge.kt`, the new `MobUsbSession.kt` and
   `beam_jni.c` from a freshly generated one (under `android/app/src/main/`);
   without them, control transfers answer `:unsupported`.
+- **Android: `text_field` reads `autocapitalize`, `autocorrect`, `uppercase`
+  and `accessibility_label`, as iOS does (thanks @xtian, GenericJam/mob#318).**
+  `autocapitalize: :none` turns automatic capitals off and `autocorrect: false`
+  turns autocorrect off. The `:email` and `:url` keyboards now get neither.
+  `uppercase: true` opens the keyboard in caps and uppercases what the user
+  types or pastes, once the IME has committed it. `max_length` counts the
+  uppercased text, so `ß` becoming `SS` cannot cross the limit; a committed
+  composition is judged as one edit, and an over-long one is undone. A value
+  the screen sets is shown as given. `accessibility_label` names the field for
+  TalkBack. Existing apps copy the `MobTextField` composable, and the
+  `mobTextEdit` and `mobTextCaret` functions and `MobTextEditor` class below
+  it, from a freshly generated project's `MobBridge.kt`, with the
+  `androidx.compose.ui.text.input.KeyboardCapitalization` import (and
+  optionally the JVM test `MobTextEditTest.kt`), then rebuild with
+  `mix mob.deploy --native`. Without them, Android ignores the four props.
 
 ### Changed
 - **New apps need mob 0.9.51** (`{:mob, "~> 0.9.51"}`). The generated
